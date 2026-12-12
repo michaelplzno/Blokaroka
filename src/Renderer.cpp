@@ -164,6 +164,15 @@ LRESULT CALLBACK MouseHookWndProc(int nCode, WPARAM wParam, LPARAM lParam)
         RENDER.m_iLastMouseX = xPos;
         RENDER.m_iLastMouseY = yPos;
 
+        // Hovering over a blok should not count as hovering over the
+        // windows below it, so their tooltips and hover states must not
+        // trigger. Swallow the move, like clicks on a blok already are.
+        // Moves elsewhere still fall through to the windows below.
+        if (GAMESTATE.GetBlokAt(xPos, yPos) != NULL)
+        {
+            return 1;
+        }
+
         return 0;
     }
 
