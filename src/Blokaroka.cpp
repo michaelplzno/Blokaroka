@@ -18,6 +18,11 @@ float g_fElapsedTime = 0.0f; // total elapsed time since start
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
                    PSTR pstrCmdLine, int iCmdShow)
 {
+    // Must run before any window is created so mouse and window
+    // coordinates are physical pixels on every monitor, whatever its
+    // DPI scaling is.
+    gEnablePerMonitorDpiAwareness();
+
     // srand(static_cast<unsigned int>(time(nullptr))); // Set random seed
 
     const wchar_t UniqueMutex[] = L"one_instance_only_some_num_1982756";

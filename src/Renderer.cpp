@@ -1,5 +1,97 @@
 #include "Renderer.h"
 
+namespace
+{
+
+typedef BOOL(WINAPI *PFN_SetProcessDpiAwarenessContext)(void *);
+typedef HRESULT(WINAPI *PFN_GetDpiForMonitor)(HMONITOR, int, UINT *, UINT *);
+
+PFN_GetDpiForMonitor ResolveGetDpiForMonitor()
+{
+    static PFN_GetDpiForMonitor fn = []() -> PFN_GetDpiForMonitor {
+        HMODULE shcore = LoadLibraryW(L"Shcore.dll");
+        if (!shcore)
+        {
+            return NULL;
+        }
+        return (PFN_GetDpiForMonitor)GetProcAddress(shcore,
+                                                     "GetDpiForMonitor");
+    }();
+    return fn;
+}
+
+BOOL CALLBACK MonitorEnumProc(HMONITOR hMonitor, HDC hdcMonitor,
+                              LPRECT lprcMonitor, LPARAM dwData)
+{
+    std::vector<MonitorInfo> *monitors =
+        (std::vector<MonitorInfo> *)dwData;
+
+    MONITORINFOEXW info;
+    memset(&info, 0, sizeof(info));
+    info.cbSize = sizeof(info);
+    if (!GetMonitorInfoW(hMonitor, &info))
+    {
+        return TRUE;
+    }
+
+    MonitorInfo monitor;
+    monitor.bounds.left = info.rcMonitor.left;
+    monitor.bounds.top = info.rcMonitor.top;
+    monitor.bounds.right = info.rcMonitor.right;
+    monitor.bounds.bottom = info.rcMonitor.bottom;
+    monitor.work.left = info.rcWork.left;
+    monitor.work.top = info.rcWork.top;
+    monitor.work.right = info.rcWork.right;
+    monitor.work.bottom = info.rcWork.bottom;
+    monitor.primary = (info.dwFlags & MONITORINFOF_PRIMARY) != 0;
+
+    // Effective DPI (MDT_EFFECTIVE_DPI == 0), resolved at runtime so
+    // the app still loads on Windows versions predating Shcore.dll.
+    PFN_GetDpiForMonitor getDpi = ResolveGetDpiForMonitor();
+    UINT dpiX = 96;
+    UINT dpiY = 96;
+    if (getDpi && SUCCEEDED(getDpi(hMonitor, 0, &dpiX, &dpiY)) &&
+        dpiX > 0 && dpiY > 0)
+    {
+        monitor.dpiX = (int)dpiX;
+        monitor.dpiY = (int)dpiY;
+    }
+
+    monitors->push_back(monitor);
+    return TRUE;
+}
+
+/* Convert physical screen pixels to virtual (Blok) coordinates. */
+void PhysicalToVirtual(int &x, int &y)
+{
+    LayoutPoint v = RENDER.ScreenToVirtualPoint(x, y);
+    x = v.x;
+    y = v.y;
+}
+
+} // namespace
+
+void gEnablePerMonitorDpiAwareness()
+{
+    // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 is (void*)-4. Passing
+    // it through a void* typedef avoids depending on SDK typedefs.
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    if (user32)
+    {
+        PFN_SetProcessDpiAwarenessContext fn =
+            (PFN_SetProcessDpiAwarenessContext)GetProcAddress(
+                user32, "SetProcessDpiAwarenessContext");
+        if (fn && fn((void *)(LONG_PTR)-4))
+        {
+            return;
+        }
+    }
+
+    // Fall back to the pre-Windows-10 system DPI aware declaration.
+    // Fails harmlessly if awareness was already set by the manifest.
+    SetProcessDPIAware();
+}
+
 b2Vec2 Renderer::Pixel::ToPhysics()
 {
     b2Vec2 ret;
@@ -70,6 +162,7 @@ LRESULT CALLBACK MouseHookWndProc(int nCode, WPARAM wParam, LPARAM lParam)
         GetPhysicalCursorPos(&result);
         xPos = result.x;
         yPos = result.y;
+        PhysicalToVirtual(xPos, yPos);
 
         Renderer::Pixel p(xPos, yPos);
 
@@ -98,6 +191,7 @@ LRESULT CALLBACK MouseHookWndProc(int nCode, WPARAM wParam, LPARAM lParam)
         GetPhysicalCursorPos(&result);
         xPos = result.x;
         yPos = result.y;
+        PhysicalToVirtual(xPos, yPos);
 
         Renderer::Pixel p(xPos, yPos);
 
@@ -146,6 +240,7 @@ LRESULT CALLBACK MouseHookWndProc(int nCode, WPARAM wParam, LPARAM lParam)
         GetPhysicalCursorPos(&result);
         int xPos = result.x;
         int yPos = result.y;
+        PhysicalToVirtual(xPos, yPos);
 
         if (GAMESTATE.GetState() == GameState::GS_Drag_Free ||
             GAMESTATE.GetState() == GameState::GS_Drag_Mating ||
@@ -409,11 +504,30 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMessage, WPARAM wParam, LPARAM lParam)
         return 0;
     }
 
+    case WM_DPICHANGED: // Monitor DPI changed (dragged or settings change)
+    {
+        RENDER.RequestDisplayRefresh();
+        return 0;
+    }
+
+    case WM_DISPLAYCHANGE: // Monitors added, removed or rearranged
+    {
+        RENDER.RequestDisplayRefresh();
+        return 0;
+    }
+
     case WM_PAINT: {
         return 0;
     }
 
     case WM_DESTROY: // The window is about to be closed
+    {
+        // Secondary monitor windows closing is not fatal, and during a
+        // monitor rebuild every window closes on purpose.
+        if (RENDER.m_bRebuildingWindows || hWnd != RENDER.hWnd)
+        {
+            return 0;
+        }
         // Clean up Taskbar interface
         if (pTaskbarList)
         {
@@ -421,8 +535,14 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMessage, WPARAM wParam, LPARAM lParam)
             pTaskbarList = nullptr;
         }
         PostQuitMessage(0);
+    }
     case WM_CLOSE: {
-        // Our main window is closing.  This means we want our app to exit.
+        if (RENDER.m_bRebuildingWindows || hWnd != RENDER.hWnd)
+        {
+            return 0;
+        }
+        // Our main (primary monitor) window is closing.  This means we
+        // want our app to exit.
         g_bIsAppAlive = false;
         return 0;
     }
@@ -454,13 +574,18 @@ void Renderer::HandleWindows()
         // Pass the message to WndProc() for processing
         DispatchMessage(&msg);
     }
+
+    // Rebuild monitor windows outside of message handling if a DPI or
+    // display change arrived.
+    RefreshMonitorsIfNeeded();
 }
 
-void Renderer::RenderFrame(void)
+void Renderer::ClearSurface(MonitorSurface &surface)
 {
     BYTE *pPixel = NULL;
+    Image &image = surface.image;
 
-    if (m_Image.width * 4 == m_Image.pitch)
+    if (image.width * 4 == image.pitch)
     {
         /* This is a special case. When the image width is already a multiple
          * of 4 the image does not require any padding bytes at the end of each
@@ -469,11 +594,11 @@ void Renderer::RenderFrame(void)
          * width is not a multiple of 4.
          */
         int i = 0;
-        int totalBytes = m_Image.width * m_Image.height * 4;
+        int totalBytes = image.width * image.height * 4;
 
         for (i = 0; i < totalBytes; i += 4)
         {
-            pPixel = &m_Image.pPixels[i];
+            pPixel = &image.pPixels[i];
             pPixel[0] = 0;
             pPixel[1] = 0;
             pPixel[2] = 0;
@@ -490,11 +615,11 @@ void Renderer::RenderFrame(void)
         int x = 0;
         int y = 0;
 
-        for (y = 0; y < m_Image.height; ++y)
+        for (y = 0; y < image.height; ++y)
         {
-            for (x = 0; x < m_Image.width; ++x)
+            for (x = 0; x < image.width; ++x)
             {
-                pPixel = &m_Image.pPixels[(y * m_Image.pitch) + (x * 4)];
+                pPixel = &image.pPixels[(y * image.pitch) + (x * 4)];
                 pPixel[0] = 0;
                 pPixel[1] = 0;
                 pPixel[2] = 0;
@@ -502,26 +627,38 @@ void Renderer::RenderFrame(void)
             }
         }
     }
-
-    GAMESTATE.Draw(m_HDC);
-
-    PHYSICS.Draw();
 }
 
-void Renderer::PresentFrame()
+void Renderer::RenderFrame(void)
 {
+    // Draw the whole virtual screen once per monitor surface. SetPixel
+    // clips to the surface currently being drawn, so each blok lands
+    // on exactly the monitor(s) it overlaps.
+    for (size_t i = 0; i < m_surfaces.size(); i++)
+    {
+        MonitorSurface &surface = m_surfaces[i];
+        ClearSurface(surface);
 
+        m_pCurrentSurface = &surface;
+        GAMESTATE.Draw(surface.hdc);
+        PHYSICS.Draw();
+        m_pCurrentSurface = NULL;
+    }
+}
+
+void Renderer::PresentSurface(MonitorSurface &surface)
+{
     HGDIOBJ hPrevObj = NULL;
-    POINT ptDest = {0, 0};
+    POINT ptDest = {surface.bounds.left, surface.bounds.top};
     POINT ptSrc = {0, 0};
-    SIZE client = {m_Image.width, m_Image.height};
+    SIZE client = {surface.image.width, surface.image.height};
     BLENDFUNCTION blendFunc = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
 
-    hPrevObj = SelectObject(m_Image.hdc, m_Image.hBitmap);
-    ClientToScreen(hWnd, &ptDest);
+    hPrevObj = SelectObject(surface.image.hdc, surface.image.hBitmap);
 
-    if (UpdateLayeredWindow(hWnd, GetDC(hWnd), &ptDest, &client, m_Image.hdc,
-                            &ptSrc, 0, &blendFunc, ULW_ALPHA) == 0)
+    if (UpdateLayeredWindow(surface.hWnd, surface.hdc, &ptDest, &client,
+                            surface.image.hdc, &ptSrc, 0, &blendFunc,
+                            ULW_ALPHA) == 0)
     {
         char buff[300];
         sprintf_s(buff, 300, "Failed to update window: 0x%x", GetLastError());
@@ -532,12 +669,21 @@ void Renderer::PresentFrame()
         MessageBoxW(NULL, wbuff, L"Error", MB_OK);
     }
 
-    SelectObject(m_Image.hdc, hPrevObj);
+    SelectObject(surface.image.hdc, hPrevObj);
 
-    // clear zbufer;
-    for (unsigned int i = 0; i < (unsigned int)(m_Width * m_Height); i++)
+    // clear zbuffer;
+    int total = surface.image.width * surface.image.height;
+    for (int i = 0; i < total; i++)
     {
-        m_ausZBuffer[i] = 0;
+        surface.zBuffer[i] = 0;
+    }
+}
+
+void Renderer::PresentFrame()
+{
+    for (size_t i = 0; i < m_surfaces.size(); i++)
+    {
+        PresentSurface(m_surfaces[i]);
     }
 }
 
@@ -587,27 +733,19 @@ void Renderer::InitRenderer(HINSTANCE hInstance)
     // Register the class with windows
     RegisterClassExW(&wc);
 
-    // make sure the window is created with the correct game area as opposed to
-    // correct outer size
-    int xAdd, yAdd;
-    xAdd = yAdd = 0;
-    DWORD winType = WS_POPUP | WS_VISIBLE;
-    DWORD exWinType = WS_EX_LAYERED | WS_EX_TOPMOST;
+    // Enumerate every monitor (bounds, work area, DPI) and create one
+    // layered window per monitor, each covering exactly its monitor.
+    MonitorLayout layout;
+    EnumerateMonitors(layout);
+    CreateMonitorSurfaces(layout, hInstance);
 
-    // Create the window based on the previous class
-    hWnd =
-        CreateWindowExW(exWinType | WS_EX_APPWINDOW, // Advanced style settings
-                        strAppName,                  // The name of the class
-                        strAppName,                  // The window caption
-                        winType,                     // The window style
-                        0,                           // The initial x position
-                        0,                           // The initial y position
-                        1280,
-                        1000,      // The initial width / height
-                        NULL,      // Handle to parent window
-                        NULL,      // Handle to the menu
-                        hInstance, // Handle to the apps instance
-                        NULL);     // Advanced context
+    if (m_surfaces.empty())
+    {
+        MessageBoxW(NULL, L"Failed to create any monitor window", L"Error",
+                    MB_OK);
+        g_bIsAppAlive = false;
+        return;
+    }
 
     if (SetWindowsHookEx(13, KeyHookWndProc, GetModuleHandle(NULL), NULL) ==
         NULL)
@@ -660,36 +798,9 @@ void Renderer::InitRenderer(HINSTANCE hInstance)
                    MB_ICONERROR);
     }
 
-    // Display the window we just created
+    // Display the windows we just created (all monitor surfaces)
     ShowWindow(hWnd, SW_SHOWDEFAULT);
     // Draw the window contents for the first time
-
-    m_HDC = GetDC(hWnd);
-
-    RECT r;
-    GetClipBox(GetDC(NULL), &r);
-
-    RECT desktop;
-    // Get a handle to the desktop window
-    const HWND hDesktop = GetDesktopWindow();
-    // Get the size of screen to the variable desktop
-    GetWindowRect(hDesktop, &desktop);
-    // The top left corner will have coordinates (0,0)
-    // and the bottom right corner will have coordinates
-    // (horizontal, vertical)
-    // horizontal = desktop.right;
-    // vertical = desktop.bottom;
-
-    m_Width = desktop.right;   // r.right - r.left;
-    m_Height = desktop.bottom; // r.bottom - r.top;
-
-    m_ausZBuffer = new unsigned int[m_Width * m_Height];
-
-    if (!ImageCreate(&m_Image, m_Width, m_Height))
-    {
-        MessageBoxW(NULL, L"Failed CreateCompatibleBitmap", L"Error", MB_OK);
-        return;
-    }
 
     RenderFrame();
     PresentFrame();
@@ -707,18 +818,35 @@ void Renderer::InitRenderer(HINSTANCE hInstance)
     }
     m_tnd.hIcon = wc.hIconSm;
 
-    Shell_NotifyIcon(NIM_ADD, &m_tnd);
+    if (Shell_NotifyIcon(NIM_ADD, &m_tnd))
+    {
+        m_bTrayAdded = true;
+    }
 }
 
 void Renderer::SetPixel(int x, int y, COLORREF color, unsigned int depth,
                         float fAlpha /*= 1.0f*/, float fSourceBlend)
 {
-    if (x >= m_Image.width - 10 || x <= 10 || y >= m_Image.height || y <= 10)
+    // x,y are virtual coordinates. Only pixels that fall inside the
+    // monitor surface currently being drawn are written; bloks that
+    // straddle a monitor seam are drawn by each surface in turn.
+    if (!m_pCurrentSurface)
+    {
+        return;
+    }
+    MonitorSurface &surface = *m_pCurrentSurface;
+    Image &image = surface.image;
+
+    int localX = x - surface.virtualLeft;
+    int localY = y - surface.virtualTop;
+
+    if (localX < 0 || localX >= image.width || localY < 0 ||
+        localY >= image.height)
     {
         return;
     }
 
-    if (m_ausZBuffer[y * m_Width + x] > depth)
+    if (surface.zBuffer[localY * image.width + localX] > depth)
     {
         return;
     }
@@ -727,8 +855,8 @@ void Renderer::SetPixel(int x, int y, COLORREF color, unsigned int depth,
 
     // if(fAlpha == 1.0f)
     {
-        m_ausZBuffer[y * m_Width + x] = depth;
-        if (m_Image.width * 4 == m_Image.pitch)
+        surface.zBuffer[localY * image.width + localX] = depth;
+        if (image.width * 4 == image.pitch)
         {
             /* This is a special case. When the image width is already a
              * multiple of 4 the image does not require any padding bytes at the
@@ -737,10 +865,7 @@ void Renderer::SetPixel(int x, int y, COLORREF color, unsigned int depth,
              * case where the image width is not a multiple of 4.
              */
 
-            int i = 0;
-            int totalBytes = m_Image.width * m_Image.height * 4;
-
-            pPixel = &m_Image.pPixels[x * 4 + y * m_Image.width * 4];
+            pPixel = &image.pPixels[localX * 4 + localY * image.width * 4];
             pPixel[0] = (BYTE)(GetBValue(color) *
                                fAlpha); // * (BYTE)((float)pPixel[3] / 255.0f);
             pPixel[1] = (BYTE)(GetGValue(color) * fAlpha);
@@ -755,7 +880,7 @@ void Renderer::SetPixel(int x, int y, COLORREF color, unsigned int depth,
              * the width of the image is already a multiple of 4.
              */
 
-            pPixel = &m_Image.pPixels[(y * m_Image.pitch) + (x * 4)];
+            pPixel = &image.pPixels[(localY * image.pitch) + (localX * 4)];
             pPixel[0] = (BYTE)(GetBValue(color) *
                                fAlpha); // * (BYTE)((float)pPixel[3] / 255.0f);
             pPixel[1] = (BYTE)(GetGValue(color) * fAlpha);
@@ -935,9 +1060,262 @@ void Renderer::circlePoints(int cx, int cy, int x, int y, COLORREF color,
     }
 }
 
+bool Renderer::EnumerateMonitors(MonitorLayout &outLayout)
+{
+    std::vector<MonitorInfo> monitors;
+    if (EnumDisplayMonitors(NULL, NULL, MonitorEnumProc,
+                            (LPARAM)&monitors) &&
+        !monitors.empty())
+    {
+        outLayout.SetMonitors(monitors);
+        return true;
+    }
+
+    // Fallback: one monitor spanning the whole virtual screen.
+    MonitorInfo fallback;
+    fallback.bounds.left = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    fallback.bounds.top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    fallback.bounds.right =
+        fallback.bounds.left + GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    fallback.bounds.bottom =
+        fallback.bounds.top + GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    fallback.work = fallback.bounds;
+
+    RECT workArea;
+    if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &workArea, 0))
+    {
+        fallback.work.left = workArea.left;
+        fallback.work.top = workArea.top;
+        fallback.work.right = workArea.right;
+        fallback.work.bottom = workArea.bottom;
+    }
+    fallback.primary = true;
+    fallback.dpiX = 96;
+    fallback.dpiY = 96;
+
+    monitors.push_back(fallback);
+    outLayout.SetMonitors(monitors);
+    return true;
+}
+
+void Renderer::CreateMonitorSurfaces(const MonitorLayout &layout,
+                                     HINSTANCE hInstance)
+{
+    // Windows left over from a previous layout must be gone first.
+    DestroyMonitorSurfaces();
+
+    m_layout = layout;
+    m_Width = layout.VirtualWidth();
+    m_Height = layout.VirtualHeight();
+    hWnd = NULL;
+    m_HDC = NULL;
+
+    const wchar_t *strAppName = L"Blokaroka";
+    int primaryIndex = layout.PrimaryIndex();
+
+    for (int i = 0; i < layout.MonitorCount(); i++)
+    {
+        const MonitorInfo &monitor = layout.Monitor(i);
+        int width = monitor.bounds.Width();
+        int height = monitor.bounds.Height();
+        if (width <= 0 || height <= 0)
+        {
+            continue;
+        }
+
+        MonitorSurface surface;
+        surface.bounds = monitor.bounds;
+        surface.work = monitor.work;
+        surface.dpiX = monitor.dpiX;
+        surface.dpiY = monitor.dpiY;
+        MonitorRect virtualRect = layout.VirtualRect(i);
+        surface.virtualLeft = virtualRect.left;
+        surface.virtualTop = virtualRect.top;
+
+        DWORD exWinType = WS_EX_LAYERED | WS_EX_TOPMOST;
+        if (i == primaryIndex)
+        {
+            // Only the primary monitor window gets a taskbar button.
+            exWinType |= WS_EX_APPWINDOW;
+        }
+
+        surface.hWnd =
+            CreateWindowExW(exWinType,       // Advanced style settings
+                            strAppName,      // The name of the class
+                            strAppName,      // The window caption
+                            WS_POPUP | WS_VISIBLE, // The window style
+                            monitor.bounds.left,   // The initial x position
+                            monitor.bounds.top,    // The initial y position
+                            width,                 // The initial width
+                            height,                // The initial height
+                            NULL,      // Handle to parent window
+                            NULL,      // Handle to the menu
+                            hInstance, // Handle to the apps instance
+                            NULL);     // Advanced context
+
+        if (!surface.hWnd)
+        {
+            MessageBoxW(NULL, L"Failed to create monitor window", L"Error",
+                        MB_OK);
+            continue;
+        }
+
+        ShowWindow(surface.hWnd, SW_SHOW);
+        surface.hdc = GetDC(surface.hWnd);
+
+        if (!ImageCreate(&surface.image, width, height))
+        {
+            MessageBoxW(NULL, L"Failed CreateCompatibleBitmap", L"Error",
+                        MB_OK);
+            ReleaseDC(surface.hWnd, surface.hdc);
+            DestroyWindow(surface.hWnd);
+            continue;
+        }
+
+        surface.zBuffer = new unsigned int[width * height]();
+
+        if (i == primaryIndex)
+        {
+            hWnd = surface.hWnd;
+            m_HDC = surface.hdc;
+        }
+
+        m_surfaces.push_back(surface);
+    }
+
+    if (hWnd == NULL && !m_surfaces.empty())
+    {
+        hWnd = m_surfaces[0].hWnd;
+        m_HDC = m_surfaces[0].hdc;
+    }
+}
+
+void Renderer::DestroyMonitorSurfaces()
+{
+    m_pCurrentSurface = NULL;
+
+    for (size_t i = 0; i < m_surfaces.size(); i++)
+    {
+        MonitorSurface &surface = m_surfaces[i];
+
+        if (surface.zBuffer)
+        {
+            delete[] surface.zBuffer;
+            surface.zBuffer = NULL;
+        }
+
+        ImageDestroy(&surface.image);
+
+        if (surface.hdc && surface.hWnd)
+        {
+            ReleaseDC(surface.hWnd, surface.hdc);
+            surface.hdc = NULL;
+        }
+
+        if (surface.hWnd)
+        {
+            DestroyWindow(surface.hWnd);
+            surface.hWnd = NULL;
+        }
+    }
+
+    m_surfaces.clear();
+}
+
+void Renderer::RebuildMonitorWindows(const MonitorLayout &newLayout)
+{
+    // Bloks stay on the same physical pixels when only the virtual
+    // origin moved (for example a monitor was added on the left).
+    int deltaX = m_layout.VirtualLeft() - newLayout.VirtualLeft();
+    int deltaY = m_layout.VirtualTop() - newLayout.VirtualTop();
+
+    bool hadTray = m_bTrayAdded;
+    if (hadTray)
+    {
+        Shell_NotifyIcon(NIM_DELETE, &m_tnd);
+        m_bTrayAdded = false;
+    }
+
+    m_bRebuildingWindows = true;
+    CreateMonitorSurfaces(newLayout, m_hInstance);
+    m_bRebuildingWindows = false;
+
+    if (m_surfaces.empty())
+    {
+        return;
+    }
+
+    if (hadTray)
+    {
+        m_tnd.hWnd = hWnd;
+        if (Shell_NotifyIcon(NIM_ADD, &m_tnd))
+        {
+            m_bTrayAdded = true;
+        }
+    }
+
+    if (pTaskbarList)
+    {
+        // Re-add the taskbar thumb button to the new primary window.
+        HICON hIcon =
+            LoadIcon(GetModuleHandle(NULL), MAKEINTRESOURCE(IDI_ICON2));
+        THUMBBUTTON thumbButton = {};
+        thumbButton.dwMask = THB_ICON | THB_TOOLTIP | THB_FLAGS;
+        thumbButton.iId = SUBMENU_GRAVITY;
+        thumbButton.hIcon = hIcon;
+        const wchar_t *tip = L"Blokaroka";
+        for (int i = 0; i < 128 && tip[i] != L'\0'; i++)
+        {
+            thumbButton.szTip[i] = tip[i];
+        }
+        thumbButton.dwFlags = THBF_ENABLED;
+        pTaskbarList->ThumbBarAddButtons(hWnd, 1, &thumbButton);
+    }
+
+    GAMESTATE.TranslateAllBloks(deltaX, deltaY,
+                                m_layout.PrimaryVirtualRect());
+    PHYSICS.RebuildWalls(m_layout);
+
+    RenderFrame();
+    PresentFrame();
+}
+
+void Renderer::RefreshMonitorsIfNeeded()
+{
+    if (!m_bDisplayChanged)
+    {
+        return;
+    }
+    m_bDisplayChanged = false;
+
+    if (m_surfaces.empty())
+    {
+        return;
+    }
+
+    MonitorLayout newLayout;
+    if (!EnumerateMonitors(newLayout))
+    {
+        return;
+    }
+
+    if (newLayout == m_layout)
+    {
+        return;
+    }
+
+    RebuildMonitorWindows(newLayout);
+}
+
 void Renderer::Shutdown()
 {
-    Shell_NotifyIcon(NIM_DELETE, &m_tnd);
+    if (m_bTrayAdded)
+    {
+        Shell_NotifyIcon(NIM_DELETE, &m_tnd);
+        m_bTrayAdded = false;
+    }
+
+    DestroyMonitorSurfaces();
 }
 
 void Renderer::ShowInfoMessage(const char *format, ...)

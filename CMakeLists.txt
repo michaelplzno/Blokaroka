@@ -24,6 +24,7 @@ set(SOURCES
     src/Renderer.cpp
     src/GameState.cpp
     src/Physics.cpp
+    src/MonitorLayout.cpp
     src/Blok.cpp
     src/resource.h
     src/resource.rc

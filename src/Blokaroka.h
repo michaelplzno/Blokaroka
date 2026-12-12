@@ -26,9 +26,13 @@
 
 #include "resource.h"
 
-#define WINVER 0x0600
+// Windows 10 APIs are used for per-monitor DPI awareness
+// (SetProcessDpiAwarenessContext, WM_DPICHANGED) and multi-monitor
+// enumeration; the app still needs to run on older versions, so those
+// entry points are resolved at runtime in Renderer.cpp.
+#define WINVER 0x0A00
 #undef _WIN32_WINNT
-#define _WIN32_WINNT 0x0600
+#define _WIN32_WINNT 0x0A00
 
 #define WM_TRAY_MESSAGE (WM_USER + 1)
 

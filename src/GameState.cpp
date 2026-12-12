@@ -32,11 +32,18 @@ void GameState::GenerateRandomBloks()
 
         int width = rand() % 3;
 
-        m_vpoBloks.push_back(new Blok(color, rand() % 1000, rand() % 768));
+        // Spawn on the primary monitor, in virtual coordinates.
+        MonitorRect primary = RENDER.GetLayout().PrimaryVirtualRect();
+        int spawnWidth = primary.Width() > 1 ? primary.Width() - 1 : 1;
+        int spawnHeight = primary.Height() > 1 ? primary.Height() - 1 : 1;
+        int spawnX = primary.left + rand() % spawnWidth;
+        int spawnY = primary.top + rand() % spawnHeight;
+
+        m_vpoBloks.push_back(new Blok(color, spawnX, spawnY));
 
         for (int i = 0; i < pow(2.0f, width) - 1; i++)
         {
-            Blok *newLego = new Blok(color, rand() % 1000, rand() % 768);
+            Blok *newLego = new Blok(color, spawnX, spawnY);
             m_vpoBloks.back()->AttachLeft(newLego);
             m_vpoBloks.push_back(newLego);
         }
@@ -320,6 +327,11 @@ void GameState::DumpGamestate(std::wstring wstrName)
         out << "~d 0" << std::endl;
     }
 
+    // Virtual screen origin these coordinates are relative to, so a
+    // save stays on the same physical pixels if monitors move.
+    out << "~o " << RENDER.GetLayout().VirtualLeft() << " "
+        << RENDER.GetLayout().VirtualTop() << std::endl;
+
     std::map<const Blok *, int> indexMap;
 
     for (unsigned int i = 0; i < GAMESTATE.m_vpoBloks.size(); i++)
@@ -386,6 +398,10 @@ bool GameState::ReadGamestate(std::wstring wstrName)
         return false;
     }
 
+    int savedOriginX = 0;
+    int savedOriginY = 0;
+    bool hasSavedOrigin = false;
+
     while (in.peek() == '~')
     {
         char tilda;
@@ -404,6 +420,12 @@ bool GameState::ReadGamestate(std::wstring wstrName)
         {
             SetColorsForMenu(value);
         }
+        else if (setting == 'o')
+        {
+            in >> savedOriginY;
+            savedOriginX = value;
+            hasSavedOrigin = true;
+        }
 
         // Clear trailing whitespace
         in.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
@@ -420,11 +442,21 @@ bool GameState::ReadGamestate(std::wstring wstrName)
     int i, x, y;
     COLORREF color;
 
+    // Saved coordinates are relative to the saved virtual origin.
+    // Legacy saves have no origin line: their coordinates were
+    // absolute screen pixels, which is an origin of (0,0). Convert
+    // both to the current virtual coordinate space so bloks load on
+    // the same physical pixels they were saved on.
+    int currentOriginX = RENDER.GetLayout().VirtualLeft();
+    int currentOriginY = RENDER.GetLayout().VirtualTop();
+    int originDeltaX = (hasSavedOrigin ? savedOriginX : 0) - currentOriginX;
+    int originDeltaY = (hasSavedOrigin ? savedOriginY : 0) - currentOriginY;
+
     in >> i;
     while (i >= 0)
     {
         in >> x >> y >> color;
-        Blok *temp = new Blok(color, x, y);
+        Blok *temp = new Blok(color, x + originDeltaX, y + originDeltaY);
 
         m_vpoBloks.push_back(temp);
 
@@ -517,6 +549,90 @@ void GameState::ResetPhysics()
     {
         m_vpoBloks[i]->SetStatic(true);
         m_vpoBloks[i]->SetStatic(false);
+    }
+}
+
+void GameState::TranslateAllBloks(int deltaX, int deltaY,
+                                  const MonitorRect &clampRect)
+{
+    if (deltaX == 0 && deltaY == 0)
+    {
+        return;
+    }
+
+    int maxX = clampRect.right - BLOK_WIDTH;
+    int maxY = clampRect.bottom - BLOK_HEIGHT;
+
+    std::set<Blok *> visited;
+    for (unsigned int i = 0; i < m_vpoBloks.size(); i++)
+    {
+        Blok *leader = m_vpoBloks[i];
+        if (visited.count(leader))
+        {
+            continue;
+        }
+
+        // Collect this whole connected group so it is moved only once,
+        // rigidly, via its leader.
+        std::vector<Blok *> stack;
+        stack.push_back(leader);
+        while (!stack.empty())
+        {
+            Blok *current = stack.back();
+            stack.pop_back();
+            if (visited.count(current))
+            {
+                continue;
+            }
+            visited.insert(current);
+            if (current->HasLeft())
+            {
+                stack.push_back(const_cast<Blok *>(current->GetLeft()));
+            }
+            if (current->HasRight())
+            {
+                stack.push_back(const_cast<Blok *>(current->GetRight()));
+            }
+            if (current->HasTop())
+            {
+                stack.push_back(const_cast<Blok *>(current->GetTop()));
+            }
+            if (current->HasBottom())
+            {
+                stack.push_back(const_cast<Blok *>(current->GetBottom()));
+            }
+        }
+
+        int newX = leader->GetX() + deltaX;
+        int newY = leader->GetY() + deltaY;
+        if (maxX >= clampRect.left)
+        {
+            newX = newX < clampRect.left ? clampRect.left
+                                         : (newX > maxX ? maxX : newX);
+        }
+        if (maxY >= clampRect.top)
+        {
+            newY = newY < clampRect.top ? clampRect.top
+                                        : (newY > maxY ? maxY : newY);
+        }
+
+        int newRenderX = leader->GetRenderX() + deltaX;
+        int newRenderY = leader->GetRenderY() + deltaY;
+        if (maxX >= clampRect.left)
+        {
+            newRenderX = newRenderX < clampRect.left
+                             ? clampRect.left
+                             : (newRenderX > maxX ? maxX : newRenderX);
+        }
+        if (maxY >= clampRect.top)
+        {
+            newRenderY = newRenderY < clampRect.top
+                             ? clampRect.top
+                             : (newRenderY > maxY ? maxY : newRenderY);
+        }
+
+        leader->SetBlokPosition(newX, newY);
+        leader->SetBlokRenderPosition(newRenderX, newRenderY);
     }
 }
 

@@ -2,6 +2,7 @@ list(APPEND library_headers
     src/Blok.h
     src/Blokaroka.h
     src/GameState.h
+    src/MonitorLayout.h
     src/Physics.h
     src/Renderer.h
     src/resource.h)
@@ -14,6 +15,7 @@ list(APPEND library_sources
     src/GameState.cpp
     src/Blokaroka.cpp
     src/Blok.cpp
+    src/MonitorLayout.cpp
     src/Renderer.cpp)
 
 set(SOURCES

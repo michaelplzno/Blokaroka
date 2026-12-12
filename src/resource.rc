@@ -1,5 +1,8 @@
 #include "resource.h"
 
+// Application manifest: per-monitor DPI awareness (V2)
+1 RT_MANIFEST "app.manifest"
+
 // Icon resources
 IDI_ICON1 ICON "../blokarokaicon.ico"
 IDI_ICON2 ICON "../blokarokaicon-32.ico"

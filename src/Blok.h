@@ -120,6 +120,14 @@ class Blok
     {
         return m_iY;
     };
+    int GetRenderX() const
+    {
+        return m_iRenderX;
+    };
+    int GetRenderY() const
+    {
+        return m_iRenderY;
+    };
     COLORREF GetColor() const
     {
         return m_wColor;

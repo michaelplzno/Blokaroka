@@ -7,6 +7,14 @@
  *
  * The Renderer is a singleton that can be accessed with RENDER. There
  * should be only one Renderer in existence ever.
+ *
+ * Multi-monitor: there is one layered window (MonitorSurface) per
+ * monitor, each sized to that monitor's physical pixel bounds, so a
+ * window never spans monitors that run at different DPIs. Blok and
+ * physics positions are in "virtual" pixels (see MonitorLayout.h):
+ * screen coordinates shifted by the monitor union origin. The
+ * `hWnd` member remains an alias for the primary monitor's window
+ * (tray icon, dialogs, taskbar button).
  */
 
 #ifndef __RENDERER_H__
@@ -14,6 +22,7 @@
 
 #define CLEAR_COLOR RGB(255, 0, 255)
 #include "Blokaroka.h"
+#include "MonitorLayout.h"
 
 const UINT WM_TRAY = WM_USER + 1;
 
@@ -28,6 +37,13 @@ typedef struct
     BITMAPINFO info;
     BYTE *pPixels;
 } Image;
+
+/*
+ * Declare the process per-monitor DPI aware (V2) before any window is
+ * created. Safe to call when the manifest already set awareness, and
+ * on Windows versions without the API (falls back gracefully).
+ */
+void gEnablePerMonitorDpiAwareness();
 
 class Renderer
 {
@@ -54,12 +70,43 @@ class Renderer
         int m_iX, m_iY;
     };
 
+    /* One layered window covering exactly one monitor. */
+    struct MonitorSurface
+    {
+        HWND hWnd;
+        HDC hdc; // GetDC(hWnd), kept for the life of the surface
+        Image image;
+        unsigned int *zBuffer;
+        MonitorRect bounds; // screen (physical) coordinates
+        MonitorRect work;
+        int dpiX;
+        int dpiY;
+        int virtualLeft; // bounds shifted into virtual coordinates
+        int virtualTop;
+
+        MonitorSurface()
+            : hWnd(NULL), hdc(NULL), zBuffer(NULL), dpiX(96), dpiY(96),
+              virtualLeft(0), virtualTop(0)
+        {
+            image.width = 0;
+            image.height = 0;
+            image.pitch = 0;
+            image.hdc = NULL;
+            image.hBitmap = NULL;
+            image.pPixels = NULL;
+            memset(&image.info, 0, sizeof(image.info));
+        }
+    };
+
     Renderer()
         : hWnd(NULL), m_HDC(NULL), m_bRight(false), m_Width(0), m_Height(0),
           m_ausZBuffer(NULL), m_iLastMouseX(0), m_iLastMouseY(0),
-          m_fLastMessageTime(-100.0f)
+          m_fLastMessageTime(-100.0f), m_pCurrentSurface(NULL),
+          m_bDisplayChanged(false), m_bRebuildingWindows(false),
+          m_bTrayAdded(false)
     {
         m_lastMessage[0] = '\0';
+        memset(&m_Image, 0, sizeof(m_Image));
     };
 
     void InitRenderer(HINSTANCE hInstance);
@@ -88,6 +135,28 @@ class Renderer
     void PresentFrame();
     void HandleWindows();
 
+    /* Re-enumerate monitors after WM_DPICHANGED / WM_DISPLAYCHANGE. */
+    void RefreshMonitorsIfNeeded();
+    void RequestDisplayRefresh()
+    {
+        m_bDisplayChanged = true;
+    }
+
+    const MonitorLayout &GetLayout() const
+    {
+        return m_layout;
+    }
+    int SurfaceCount() const
+    {
+        return (int)m_surfaces.size();
+    }
+
+    /* Physical screen point to virtual (Blok/physics) coordinates. */
+    LayoutPoint ScreenToVirtualPoint(int screenX, int screenY) const
+    {
+        return m_layout.ScreenToVirtual(screenX, screenY);
+    }
+
     void ShowInfoMessage(const char *format, ...);
 
     int GetHeight() const
@@ -103,28 +172,45 @@ class Renderer
 
     // Windows message handling and instance handles.
     HINSTANCE m_hInstance;
-    HWND hWnd;
-    HDC m_HDC;
+    HWND hWnd; // primary monitor's window (tray, dialogs, taskbar)
+    HDC m_HDC; // primary monitor's screen DC
     NOTIFYICONDATA m_tnd;
     HMENU m_hPopupMenu;
 
     bool m_bRight;
 
-    int m_iLastMouseX; // Use to calculate how much the mouse moved this
-                       // frame (X)
-    int m_iLastMouseY; // Use to calculate how much the mouse moved this
-                       // frame (Y)
+    int m_iLastMouseX; // last mouse position, virtual coordinates (X)
+    int m_iLastMouseY; // last mouse position, virtual coordinates (Y)
 
     bool m_bNeedsPop;
+    bool m_bDisplayChanged;     // set by WM_DPICHANGED / WM_DISPLAYCHANGE
+    bool m_bRebuildingWindows;  // true while monitor windows are recreated
+    bool m_bTrayAdded;
 
   private:
-    int m_Width;  // Size of the window.
-    int m_Height; // Size of the window.
+    int m_Width;  // virtual screen width (union of all monitors)
+    int m_Height; // virtual screen height (union of all monitors)
 
-    Image m_Image;
+    Image m_Image; // legacy member kept zeroed; surfaces own the DIBs
 
     // With the ZBuffer we can handle blocks that overlap more correctly.
+    // Retained for compatibility; each surface has its own z-buffer.
     unsigned int *m_ausZBuffer;
+
+    std::vector<MonitorSurface> m_surfaces;
+    MonitorLayout m_layout;
+
+    // Surface currently being drawn to by RenderFrame, if any. SetPixel
+    // converts virtual coordinates to this surface's local coordinates.
+    MonitorSurface *m_pCurrentSurface;
+
+    bool EnumerateMonitors(MonitorLayout &outLayout);
+    void CreateMonitorSurfaces(const MonitorLayout &layout,
+                               HINSTANCE hInstance);
+    void DestroyMonitorSurfaces();
+    void RebuildMonitorWindows(const MonitorLayout &newLayout);
+    void ClearSurface(MonitorSurface &surface);
+    void PresentSurface(MonitorSurface &surface);
 
     // Helper function for drawing circles.
     void circlePoints(int cx, int cy, int x, int y, COLORREF color,

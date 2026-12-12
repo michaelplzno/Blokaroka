@@ -13,6 +13,7 @@
 #define __GameState_H__
 
 #include "Blokaroka.h"
+#include "MonitorLayout.h"
 #include <map>
 #include <string>
 
@@ -121,6 +122,12 @@ class GameState
     }
 
     void ResetPhysics();
+
+    // Shift every blok group by a virtual-pixel delta (used when the
+    // monitor layout changes its origin), keeping each group rigid and
+    // clamping group leaders into `clampRect` (virtual coordinates).
+    void TranslateAllBloks(int deltaX, int deltaY,
+                           const MonitorRect &clampRect);
 
     Blok *MateSearch(Blok *poBlok);
 
