@@ -31,6 +31,33 @@ Small fixes to brick attaching.
 ---
 
 # Compiling Guide 
+
+## Microsoft Store package
+
+On Windows with Visual Studio 2022 Desktop development with C++, CMake 3.22+
+and the Windows SDK, run the following from a checkout with the pinned
+`extern/box2d` submodule populated. This builds an x86 Release executable and
+validates and packs it into an MSIX under `AppPackages/`.
+
+```powershell
+.\packaging\Build-Msix.ps1 -Preview
+```
+
+For a submission, use the three values from **Partner Center â†’ Blokaroka â†’
+Product management â†’ Product identity**. Supply a version higher than the
+previous Store submission, with the fourth component set to zero.
+
+```powershell
+.\packaging\Build-Msix.ps1 -IdentityName $identityName -Publisher $publisher `
+    -PublisherDisplayName $publisherDisplayName -Version 1.0.0.0
+```
+
+Upload the resulting Store-identity MSIX in the submission's **Packages**
+section. Microsoft signs it during submission. For certification notes,
+Blokaroka uses `runFullTrust` for its native Win32 desktop overlay, mouse
+interaction, Escape-to-exit keyboard hook, and notification-area menu.
+For a packaged smoke test, drag and connect bricks, exit from the tray, and
+relaunch to verify the layout. [Microsoft Store signing guidance](https://learn.microsoft.com/en-us/windows/msix/package/sign-msix-package-guide)
 # -1- Install Required Tools
 1. **Install VSCode**  
    Download and install Visual Studio Code from [VSCode](https://code.visualstudio.com/).
