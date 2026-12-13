@@ -70,8 +70,8 @@ static void TestSingleMonitorWithTaskbar()
     CHECK(walls.size() == 4);
     CHECK(HasWall(walls, true, 0, 0, 1920));       // top
     CHECK(HasWall(walls, true, 1040, 0, 1920));    // bottom rests on taskbar
-    CHECK(HasWall(walls, false, 0, 0, 1080));      // left
-    CHECK(HasWall(walls, false, 1920, 0, 1080));   // right
+    CHECK(HasWall(walls, false, 0, 0, 1040));      // left
+    CHECK(HasWall(walls, false, 1920, 0, 1040));   // right
 }
 
 static void TestSideBySideDifferentDpi()

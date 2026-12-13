@@ -71,7 +71,7 @@ class Physics
 
   private:
     b2WorldId m_worldId;
-    std::vector<b2BodyId> m_wallBodies;
+    b2BodyId m_wallBody{};
     b2JointId m_mouseJoint;
     b2DebugDraw m_debugDraw;
     b2BodyId m_groundBody;

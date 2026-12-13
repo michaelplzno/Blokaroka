@@ -108,62 +108,43 @@ void Physics::Init()
 
 void Physics::RebuildWalls(const MonitorLayout &layout)
 {
-    for (size_t i = 0; i < m_wallBodies.size(); i++)
+    if (m_wallBody.index1 != 0)
     {
-        b2DestroyBody(m_wallBodies[i]);
+        b2DestroyBody(m_wallBody);
+        m_wallBody = {};
     }
-    m_wallBodies.clear();
-
     if (m_worldId.index1 == 0 || layout.Empty())
     {
         return;
     }
 
-    // Match the half-thickness the old single-rectangle walls used.
-    const float halfThick = 2.0f;
-    const float virtualHeight = (float)layout.VirtualHeight();
+    b2BodyDef bodyDef = b2DefaultBodyDef();
+    m_wallBody = b2CreateBody(m_worldId, &bodyDef);
+    b2ShapeDef shapeDef = b2DefaultShapeDef();
+    shapeDef.friction = 0.3f;
 
-    std::vector<WallSegment> walls = layout.ExteriorWalls();
-    for (size_t i = 0; i < walls.size(); i++)
+    // Desktop Y grows down, while Box2D Y grows up.
+    auto physicsPoint = [&layout](int x, int y) -> b2Vec2 {
+        return {x * PIXELS_TO_PHYSICS,
+                (layout.VirtualHeight() - y) * PIXELS_TO_PHYSICS};
+    };
+
+    // A segment ends exactly at the corner. A thick box would stick into
+    // the neighbouring screen and give bricks a shelf to land on.
+    for (const WallSegment &wall : layout.ExteriorWalls())
     {
-        const WallSegment &wall = walls[i];
-
-        b2BodyDef bd = b2DefaultBodyDef();
-        bd.type = b2_staticBody;
-
-        b2BodyId bodyId = b2CreateBody(m_worldId, &bd);
-
-        b2ShapeDef shapeDef = b2DefaultShapeDef();
-        shapeDef.density = 1.0f;
-        shapeDef.friction = 0.3f;
-
-        b2Vec2 pos;
-        b2Polygon shape;
+        b2Segment segment;
         if (wall.horizontal)
         {
-            // Face sits on the wall line; centre is offset outward.
-            float faceY =
-                (virtualHeight - (float)wall.fixed) * PIXELS_TO_PHYSICS;
-            pos.y = faceY - (float)wall.outward * halfThick;
-            pos.x = ((wall.from + wall.to) * .5f) * PIXELS_TO_PHYSICS;
-            float halfLength =
-                ((wall.to - wall.from) * .5f) * PIXELS_TO_PHYSICS + halfThick;
-            shape = b2MakeBox(halfLength, halfThick);
+            segment = {physicsPoint(wall.from, wall.fixed),
+                       physicsPoint(wall.to, wall.fixed)};
         }
         else
         {
-            float faceX = (float)wall.fixed * PIXELS_TO_PHYSICS;
-            pos.x = faceX + (float)wall.outward * halfThick;
-            pos.y = (virtualHeight - (wall.from + wall.to) * .5f) *
-                    PIXELS_TO_PHYSICS;
-            float halfLength =
-                ((wall.to - wall.from) * .5f) * PIXELS_TO_PHYSICS + halfThick;
-            shape = b2MakeBox(halfThick, halfLength);
+            segment = {physicsPoint(wall.fixed, wall.from),
+                       physicsPoint(wall.fixed, wall.to)};
         }
-
-        b2CreatePolygonShape(bodyId, &shapeDef, &shape);
-        b2Body_SetTransform(bodyId, pos, b2Rot_identity);
-        m_wallBodies.push_back(bodyId);
+        b2CreateSegmentShape(m_wallBody, &shapeDef, &segment);
     }
 }
 

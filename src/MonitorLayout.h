@@ -94,10 +94,8 @@ struct MonitorInfo
  * union. Coordinates are virtual. For a horizontal wall, `fixed` is
  * the y coordinate and from/to are the x range; for a vertical wall,
  * `fixed` is the x coordinate and from/to are the y range.
- * `outward` is -1 when the outside of the screen is in the negative
- * direction along the fixed axis, +1 when it is positive.
- * The fixed coordinate is moved to the work-area edge when a taskbar
- * occupies that side, so bloks rest on top of the taskbar.
+ * Endpoints follow the work area so bricks rest on the taskbar and can
+ * move freely between adjacent work areas.
  */
 struct WallSegment
 {
@@ -105,8 +103,6 @@ struct WallSegment
     int fixed;
     int from;
     int to;
-    int outward;
-    int monitorIndex;
 };
 
 class MonitorLayout

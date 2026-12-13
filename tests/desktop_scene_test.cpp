@@ -83,6 +83,70 @@ void CheckUnplug(const MonitorLayout &remaining)
           "Changing displays stopped a moving brick");
     GAMESTATE.ClearBloks();
 }
+
+// Return the final screen position of a brick-sized body. Using real Box2D
+// contacts catches corner intrusions that tests of the wall endpoints miss.
+LayoutPoint SimulateBrick(const MonitorLayout &layout, int x, int y,
+                          b2Vec2 velocity)
+{
+    LayoutPoint start = layout.ScreenToVirtual(x, y);
+    b2BodyId body = PHYSICS.GenerateBody();
+    b2Body_SetTransform(
+        body,
+        {start.x * PIXELS_TO_PHYSICS,
+         (layout.VirtualHeight() - start.y) * PIXELS_TO_PHYSICS},
+        b2Rot_identity);
+    b2Polygon brick = b2MakeBox(BLOK_WIDTH * 0.5f * PIXELS_TO_PHYSICS,
+                                BLOK_HEIGHT * 0.5f * PIXELS_TO_PHYSICS);
+    b2ShapeDef shape = b2DefaultShapeDef();
+    b2CreatePolygonShape(body, &shape, &brick);
+    b2Body_SetLinearVelocity(body, velocity);
+    for (int frame = 0; frame < 240; ++frame)
+        PHYSICS.Update();
+    b2Vec2 end = b2Body_GetPosition(body);
+    PHYSICS.DestroyBody(body);
+    return layout.VirtualToScreen(
+        static_cast<int>(std::lround(end.x / PIXELS_TO_PHYSICS)),
+        layout.VirtualHeight() -
+            static_cast<int>(std::lround(end.y / PIXELS_TO_PHYSICS)));
+}
+
+void CheckConcaveCorners()
+{
+    auto left = Display({-2160, -885, 0, 2955}, false);
+    auto center = Display({0, 0, 3840, 2160}, true);
+    auto right = Display({3840, -1048, 6000, 2792}, false);
+    left.work.bottom -= 72;
+    center.work.bottom -= 96;
+    right.work.bottom -= 72;
+    MonitorLayout layout;
+    layout.SetMonitors({left, center, right});
+    PHYSICS.RebuildWalls(layout);
+
+    // The shorter center floor ends at each seam. A brick just outside it
+    // must fall to the corresponding side monitor's own taskbar.
+    PHYSICS.ChangeGravity(-10);
+    for (int x : {-64, 3904, 1920})
+    {
+        int bottom = x < 0
+                         ? left.work.bottom
+                         : (x > 3840 ? right.work.bottom : center.work.bottom);
+        int restY = SimulateBrick(layout, x, 1950, {}).y;
+        Check(std::abs(restY - (bottom - BLOK_HEIGHT / 2)) <= 2,
+              "A brick hit a false ledge or fell through its taskbar");
+    }
+    PHYSICS.ChangeGravity(0);
+    Check(SimulateBrick(layout, -80, 40, {1, 0}).x > 50,
+          "The upper left corner blocks the open seam");
+    Check(SimulateBrick(layout, 3920, 40, {-1, 0}).x < 3790,
+          "The upper right corner blocks the open seam");
+    Check(SimulateBrick(layout, -80, 2100, {1, 0}).x < 0,
+          "A brick entered the center taskbar from the left screen");
+    Check(SimulateBrick(layout, 3920, 2100, {-1, 0}).x > 3840,
+          "A brick entered the center taskbar from the right screen");
+    Check(SimulateBrick(layout, -80, -100, {1, 0}).x < 0,
+          "A brick escaped into the gap above the center screen");
+}
 } // namespace
 
 int main()
@@ -95,5 +159,6 @@ int main()
     CheckSaveOrigin(both, false);
     CheckSaveOrigin(both, true);
     CheckUnplug(primary);
+    CheckConcaveCorners();
     return failures ? 1 : 0;
 }

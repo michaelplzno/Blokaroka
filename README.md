@@ -1,8 +1,13 @@
-# Blokaroka 1.1.0
+# Blokaroka 1.1.1
 
 Blokaroka puts a box of virtual bricks on your Windows desktop. Drag with the
 left mouse button to build, use the right button to split constructions, and
 press Escape to save your layout and quit.
+
+## What’s new in 1.1.1
+
+Bricks now fall past the corners of a shorter monitor and land on the taller
+monitor’s own taskbar. The green physics outline follows those same edges.
 
 ## What’s new in 1.1.0
 
@@ -83,7 +88,7 @@ previous Store submission, with the fourth component set to zero.
 
 ```powershell
 .\packaging\Build-Msix.ps1 -IdentityName $identityName -Publisher $publisher `
-    -PublisherDisplayName $publisherDisplayName -Version 1.1.0.0
+    -PublisherDisplayName $publisherDisplayName -Version 1.1.1.0
 ```
 
 Upload the resulting Store-identity MSIX in the submission's **Packages**

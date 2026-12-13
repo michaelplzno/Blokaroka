@@ -140,118 +140,39 @@ std::vector<WallSegment> MonitorLayout::ExteriorWalls() const
 
     for (size_t i = 0; i < m_monitors.size(); i++)
     {
-        const MonitorInfo &monitor = m_monitors[i];
-        const MonitorRect &b = monitor.bounds;
-        const MonitorRect &w = monitor.work;
+        const MonitorRect &work = m_monitors[i].work;
 
-        // A side is pulled in to the work-area edge when a taskbar (or
-        // appbar) occupies the strip between work edge and bounds edge.
-        struct Edge
-        {
-            bool horizontal;
-            int fixed; // screen coordinate, work-area adjusted
-            int from;  // screen coordinate along the edge
-            int to;
-            int outward; // -1 or +1 along the fixed axis
-            int side;    // 0 top, 1 bottom, 2 left, 3 right
-        };
-        Edge edges[4];
-        edges[0].horizontal = true;
-        edges[0].fixed = (w.top > b.top && w.top < b.bottom) ? w.top : b.top;
-        edges[0].from = b.left;
-        edges[0].to = b.right;
-        edges[0].outward = -1;
-        edges[0].side = 0;
-
-        edges[1].horizontal = true;
-        edges[1].fixed =
-            (w.bottom < b.bottom && w.bottom > b.top) ? w.bottom : b.bottom;
-        edges[1].from = b.left;
-        edges[1].to = b.right;
-        edges[1].outward = 1;
-        edges[1].side = 1;
-
-        edges[2].horizontal = false;
-        edges[2].fixed =
-            (w.left > b.left && w.left < b.right) ? w.left : b.left;
-        edges[2].from = b.top;
-        edges[2].to = b.bottom;
-        edges[2].outward = -1;
-        edges[2].side = 2;
-
-        edges[3].horizontal = false;
-        edges[3].fixed =
-            (w.right < b.right && w.right > b.left) ? w.right : b.right;
-        edges[3].from = b.top;
-        edges[3].to = b.bottom;
-        edges[3].outward = 1;
-        edges[3].side = 3;
-
-        for (int e = 0; e < 4; e++)
-        {
-            // Parts of this edge touched by a neighbouring monitor are
-            // interior: bloks must be able to cross there.
+        // Remove only the part shared by two usable work areas. Where one
+        // taskbar starts higher, the exposed step still needs a wall.
+        auto addEdge = [&](bool horizontal, int fixed, int from, int to,
+                           int MonitorRect::*neighbourEdge) {
             std::vector<std::pair<int, int>> covered;
-            for (size_t j = 0; j < m_monitors.size(); j++)
+            for (size_t j = 0; j < m_monitors.size(); ++j)
             {
-                if (j == i)
+                const MonitorRect &other = m_monitors[j].work;
+                if (j != i && other.*neighbourEdge == fixed)
                 {
-                    continue;
-                }
-                const MonitorRect &other = m_monitors[j].bounds;
-                if (edges[e].side == 3 && other.left == b.right)
-                {
-                    covered.push_back(
-                        std::make_pair(std::max(other.top, b.top),
-                                       std::min(other.bottom, b.bottom)));
-                }
-                else if (edges[e].side == 2 && other.right == b.left)
-                {
-                    covered.push_back(
-                        std::make_pair(std::max(other.top, b.top),
-                                       std::min(other.bottom, b.bottom)));
-                }
-                else if (edges[e].side == 1 && other.top == b.bottom)
-                {
-                    covered.push_back(
-                        std::make_pair(std::max(other.left, b.left),
-                                       std::min(other.right, b.right)));
-                }
-                else if (edges[e].side == 0 && other.bottom == b.top)
-                {
-                    covered.push_back(
-                        std::make_pair(std::max(other.left, b.left),
-                                       std::min(other.right, b.right)));
+                    if (horizontal)
+                        covered.emplace_back(other.left, other.right);
+                    else
+                        covered.emplace_back(other.top, other.bottom);
                 }
             }
 
             std::vector<std::pair<int, int>> runs;
-            AppendUncovered(covered, edges[e].from, edges[e].to, runs);
-
-            for (size_t r = 0; r < runs.size(); r++)
+            AppendUncovered(covered, from, to, runs);
+            int origin = horizontal ? m_left : m_top;
+            for (const auto &run : runs)
             {
-                WallSegment wall;
-                wall.horizontal = edges[e].horizontal;
-                wall.monitorIndex = (int)i;
-                wall.outward = edges[e].outward;
-                if (edges[e].horizontal)
-                {
-                    wall.fixed = edges[e].fixed - m_top;
-                    wall.from = runs[r].first - m_left;
-                    wall.to = runs[r].second - m_left;
-                }
-                else
-                {
-                    wall.fixed = edges[e].fixed - m_left;
-                    wall.from = runs[r].first - m_top;
-                    wall.to = runs[r].second - m_top;
-                }
-                if (wall.to > wall.from)
-                {
-                    walls.push_back(wall);
-                }
+                walls.push_back({horizontal, fixed - (horizontal ? m_top : m_left),
+                                 run.first - origin, run.second - origin});
             }
-        }
+        };
+
+        addEdge(true, work.top, work.left, work.right, &MonitorRect::bottom);
+        addEdge(true, work.bottom, work.left, work.right, &MonitorRect::top);
+        addEdge(false, work.left, work.top, work.bottom, &MonitorRect::right);
+        addEdge(false, work.right, work.top, work.bottom, &MonitorRect::left);
     }
 
     return walls;
