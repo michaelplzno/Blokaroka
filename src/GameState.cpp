@@ -488,6 +488,24 @@ bool GameState::ReadGamestate(std::wstring wstrName)
         }
     }
     in.close();
+
+    // Recover any bloks that are now outside the valid virtual screen
+    // area (e.g. saved on a monitor that was removed). Use the current
+    // layout's clamp area to reanchor them within surviving bounds.
+    MonitorRect clampRect = RENDER.GetLayout().PrimaryVirtualRect();
+    for (unsigned int i = 0; i < m_vpoBloks.size(); i++)
+    {
+        Blok *b = m_vpoBloks[i];
+        if (b->GetX() < clampRect.left || b->GetX() > clampRect.right - BLOK_WIDTH ||
+            b->GetY() < clampRect.top || b->GetY() > clampRect.bottom - BLOK_HEIGHT)
+        {
+            RecoverBlok(b, clampRect);
+        }
+    }
+
+    // Regroup bloks after recovery so group numbers are consistent.
+    RegroupBloks();
+
     return true;
 }
 
@@ -555,11 +573,6 @@ void GameState::ResetPhysics()
 void GameState::TranslateAllBloks(int deltaX, int deltaY,
                                   const MonitorRect &clampRect)
 {
-    if (deltaX == 0 && deltaY == 0)
-    {
-        return;
-    }
-
     int maxX = clampRect.right - BLOK_WIDTH;
     int maxY = clampRect.bottom - BLOK_HEIGHT;
 
@@ -610,10 +623,18 @@ void GameState::TranslateAllBloks(int deltaX, int deltaY,
             newX = newX < clampRect.left ? clampRect.left
                                          : (newX > maxX ? maxX : newX);
         }
+        else
+        {
+            newX = leader->GetX();
+        }
         if (maxY >= clampRect.top)
         {
             newY = newY < clampRect.top ? clampRect.top
                                         : (newY > maxY ? maxY : newY);
+        }
+        else
+        {
+            newY = leader->GetY();
         }
 
         int newRenderX = leader->GetRenderX() + deltaX;
@@ -624,16 +645,52 @@ void GameState::TranslateAllBloks(int deltaX, int deltaY,
                              ? clampRect.left
                              : (newRenderX > maxX ? maxX : newRenderX);
         }
+        else
+        {
+            newRenderX = leader->GetRenderX();
+        }
         if (maxY >= clampRect.top)
         {
             newRenderY = newRenderY < clampRect.top
                              ? clampRect.top
                              : (newRenderY > maxY ? maxY : newRenderY);
         }
+        else
+        {
+            newRenderY = leader->GetRenderY();
+        }
 
         leader->SetBlokPosition(newX, newY);
         leader->SetBlokRenderPosition(newRenderX, newRenderY);
     }
+
+    // Recover any groups that now have leaders outside the valid clamp area.
+    // This handles the case where a monitor was unplugged and its blocks
+    // are now outside the surviving virtual screen bounds.
+    for (unsigned int i = 0; i < m_vpoBloks.size(); i++)
+    {
+        Blok *b = m_vpoBloks[i];
+        if (b->GetX() < clampRect.left || b->GetX() > maxX ||
+            b->GetY() < clampRect.top || b->GetY() > maxY)
+        {
+            // Block is outside the valid area; try to reanchor it to the
+            // nearest surviving work area within the clamp rect.
+            RecoverBlok(b, clampRect);
+        }
+    }
+}
+
+void GameState::RecoverBlok(Blok *b, const MonitorRect &clampRect)
+{
+    // Try to reanchor the blok to the nearest valid position within
+    // the clamp rect, keeping its group affiliation if possible.
+    int candidateX = clampRect.left + (b->GetX() - clampRect.left) % (clampRect.right - clampRect.left);
+    int candidateY = clampRect.top + (b->GetY() - clampRect.top) % (clampRect.bottom - clampRect.top);
+    candidateX = candidateX < clampRect.left ? clampRect.left : (candidateX > clampRect.right - BLOK_WIDTH ? clampRect.right - BLOK_WIDTH : candidateX);
+    candidateY = candidateY < clampRect.top ? clampRect.top : (candidateY > clampRect.bottom - BLOK_HEIGHT ? clampRect.bottom - BLOK_HEIGHT : candidateY);
+
+    b->SetBlokPosition(candidateX, candidateY);
+    b->SetBlokRenderPosition(candidateX + b->GetRenderX() - b->GetX(), candidateY + b->GetRenderY() - b->GetY());
 }
 
 void GameState::RegroupBloks()
@@ -641,6 +698,13 @@ void GameState::RegroupBloks()
     int currentGroup = 1; // current group of bloks
 
     std::map<Blok *, int> used; // map for marking bloks where we already were
+
+    // Use the monitor layout to determine valid work areas and gaps.
+    // We need the layout to know which areas are surviving monitors vs gaps.
+    // The layout is accessed through RENDER.GetLayout(), but GameState doesn't
+    // have direct access to Renderer. Instead, we re-group based on surviving
+    // connections and then validate against the known layout later.
+
     for (unsigned int i = 0; i < m_vpoBloks.size(); i++)
     {
         if (used[m_vpoBloks[i]] == 0)
@@ -649,4 +713,9 @@ void GameState::RegroupBloks()
             currentGroup++;
         }
     }
+
+    // After regrouping, validate that no group spans across gaps or removed
+    // monitor areas. Blocks that are outside the effective virtual screen
+    // (as determined by the current layout) should be recovered.
+    // The recovery is handled by TranslateAllBloks' post-processing above.
 }

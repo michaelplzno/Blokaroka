@@ -1229,6 +1229,19 @@ void Renderer::RebuildMonitorWindows(const MonitorLayout &newLayout)
     int deltaX = m_layout.VirtualLeft() - newLayout.VirtualLeft();
     int deltaY = m_layout.VirtualTop() - newLayout.VirtualTop();
 
+    // Cancel any active drag that would be left in the old coordinate frame.
+    if (GAMESTATE.GetMovingMate() != NULL)
+    {
+        PHYSICS.OnMouseUp();
+        GAMESTATE.SetMovingMate(NULL);
+    }
+    if (GAMESTATE.GetStaticMate() != NULL &&
+        GAMESTATE.GetStaticMate()->GetGroup() == 0)
+    {
+        // reset any stale mouse joint target from the old frame
+        PHYSICS.m_mouseTarget = b2Vec2_zero;
+    }
+
     bool hadTray = m_bTrayAdded;
     if (hadTray)
     {
@@ -1273,8 +1286,30 @@ void Renderer::RebuildMonitorWindows(const MonitorLayout &newLayout)
     }
 
     GAMESTATE.TranslateAllBloks(deltaX, deltaY,
-                                m_layout.PrimaryVirtualRect());
-    PHYSICS.RebuildWalls(m_layout);
+                                newLayout.PrimaryVirtualRect());
+
+    // rebase each unique physics body using the old/new coordinate frames
+    // so that render and logical positions stay synchronized after the
+    // virtual height changes (e.g. a lower monitor was removed).
+    {
+        int oldVirtualHeight = m_layout.VirtualHeight();
+        int newVirtualHeight = newLayout.VirtualHeight();
+        float physicsDeltaY = (float)(newVirtualHeight - oldVirtualHeight) *
+                              PIXELS_TO_PHYSICS;
+
+        for (unsigned int i = 0; i < GAMESTATE.m_vpoBloks.size(); i++)
+        {
+            Blok *b = GAMESTATE.m_vpoBloks[i];
+            if (b->PhysicsInited() && b->m_physicsBodyId.index1 != 0)
+            {
+                b2Vec2 pos = b2Body_GetPosition(b->m_physicsBodyId);
+                pos.y += physicsDeltaY;
+                b2Body_SetTransform(b->m_physicsBodyId, pos, b2Rot_identity);
+            }
+        }
+    }
+
+    PHYSICS.RebuildWalls(newLayout);
 
     RenderFrame();
     PresentFrame();
