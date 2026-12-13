@@ -112,7 +112,7 @@ class Blok
     void SetMarks(int mark); // Recursively set the mark of all neighbors.
     void SetRenderState(int iNewState); // Recursivly set the render state.
 
-    int ComputeDepth(); // Compute the render depth used for the z buffer.
+    int ComputeDepth() const; // Compute the render depth used for the z buffer.
 
     // ----- Basic Getter Function ----------------------------------- //
     int GetX() const

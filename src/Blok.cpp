@@ -625,13 +625,10 @@ void Blok::SetMarks(int mark)
     }
 }
 
-int Blok::ComputeDepth()
+int Blok::ComputeDepth() const
 {
-    if (HasLeft())
-    {
-        return m_poLeft->ComputeDepth();
-    }
-    // The leftmost brick gives the whole row a consistent overlap depth.
+    // The artwork projects up and left. At the same height the left stud's
+    // front face covers its neighbour's shaded side, in either save order.
     return ((RENDER.GetHeight() - m_iRenderY) * RENDER.GetWidth() +
             RENDER.GetWidth() - m_iRenderX);
 }

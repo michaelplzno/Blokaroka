@@ -1,4 +1,5 @@
 #include "../src/Blokaroka.h"
+#include "offscreen_scene.h"
 
 #include <cmath>
 #include <cstdio>
@@ -53,6 +54,25 @@ void CheckSaveOrigin(const MonitorLayout &layout, bool legacy)
         Check(first->GetRight() == GAMESTATE.m_vpoBloks.back(),
               "Save lost its connection");
     }
+    GAMESTATE.ClearBloks();
+}
+
+void CheckJoinedBrickLayering()
+{
+    OffscreenScene frame(160, 120, 96);
+    auto *left = new Blok(COLOR_RED, 40, 50);
+    auto *right = new Blok(COLOR_RED, 55, 50);
+    left->AttachRight(right, false);
+    GAMESTATE.m_vpoBloks = {right, left};
+    RENDER.RenderFrame();
+    const auto rightFirst = frame.pixels;
+    GAMESTATE.m_vpoBloks = {left, right};
+    RENDER.RenderFrame();
+    Check(rightFirst == frame.pixels,
+          "Reordering the studs of one brick changed its visible faces");
+    const size_t seam = (58 * 160 + 53) * 4;
+    Check(frame.pixels[seam + 2] == GetRValue(COLOR_RED),
+          "A hidden side face covered the front of a joined brick");
     GAMESTATE.ClearBloks();
 }
 
@@ -590,6 +610,7 @@ int main()
     both.SetMonitors({Display({-800, 0, 0, 800}, false), right});
     primary.SetMonitors({right});
     PHYSICS.Init();
+    CheckJoinedBrickLayering();
     CheckSaveOrigin(both, false);
     CheckSaveOrigin(both, true);
     CheckAchievementSave(primary);

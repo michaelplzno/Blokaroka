@@ -121,6 +121,7 @@ class Renderer
     bool m_bNeedsPop;
 
   private:
+    friend struct OffscreenScene; // Lets scene tests render a frame without desktop windows.
     int m_Width;  // Size of the window.
     int m_Height; // Size of the window.
 
