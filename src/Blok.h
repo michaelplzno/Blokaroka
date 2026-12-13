@@ -4,7 +4,7 @@
 #define __BLOK_H__
 
 #include <box2d/box2d.h>
-#include <map>
+#include <cstddef>
 
 #include "Blokaroka.h"
 
@@ -20,7 +20,6 @@ class Blok
           m_physicsBodyId(), m_bMateEnabled(false), m_width(15),
           m_height(18) {};
 
-    ~Blok();
     // Getters and setters for width and height
     int GetWidth();
     int GetHeight();
@@ -38,10 +37,7 @@ class Blok
     void SetColorForMenu(int menu); /* Based on ColorID set this to the pallate
                                        based on the menu passed. */
 
-    void ClearBlok(HDC hdc); /* Designed to clear the area this Blok occupies
-                                for redrawing, WIP: not used. */
-    void Blok::DrawBlok(HDC hdc); /* Renders this Blok at its current
-          location color and state. */
+    void DrawBlok();
 
     bool CursorIntersectsPoint(
         int x,
@@ -107,9 +103,6 @@ class Blok
     void SetRenderState(int iNewState); // Recursivly set the render state.
 
     int ComputeDepth(); // Compute the render depth used for the z buffer.
-
-    void RecursiveSetGroup(
-        int group); // Used for render depth calculations, WIP.
 
     // ----- Basic Getter Function ----------------------------------- //
     int GetX() const
@@ -189,10 +182,8 @@ class Blok
 
     void SetStatic(bool bStatic);
 
-    void Regroup(std::map<Blok *, int> &used,
-                 int currentGroup); // Reset the grouping of the blocks so that
-                                    // All the blocks that are connected are
-                                    // grouped together.
+    // Returns the number of bricks reached, including this one.
+    size_t LayoutGroup(int group);
 
   private:
     void RecursiveFixNeighbors(int x, int y);
@@ -231,9 +222,7 @@ class Blok
 
     int m_iRenderState;    // This can be set to make the Bloks glow or
                            // transparent.
-    int m_iGroup;          // Used for Blok depth calculations.
-    int m_iGroupZ;         // Used for Blok depth calculations.
-    Blok *m_poGroupLeader; // Upper Left Blok in Group.
+    int m_iGroup; // Zero until this frame visits the brick during layout.
 
     COLORREF m_wColor; // Render color.
 

@@ -69,21 +69,26 @@ void GameState::Update()
 
 void GameState::ClearBloks()
 {
-    for (unsigned int i = 0; i < m_vpoBloks.size(); i++)
-    {
-        std::set<b2BodyId> toDestroy;
-        m_vpoBloks[i]->ClearPhysics(&toDestroy);
+    PHYSICS.OnMouseUp();
+    m_poSelectedBlok = nullptr;
+    m_poMovingMate = nullptr;
+    m_poStaticMate = nullptr;
+    m_iState = GS_Static;
+    m_iMateDeltaX = m_iMateDeltaY = 0;
+    RENDER.m_bRight = false;
 
-        for (std::set<b2BodyId>::iterator it = toDestroy.begin();
-             it != toDestroy.end(); ++it)
-        {
-            PHYSICS.DestroyBody(*it);
-        }
-
-        delete m_vpoBloks[i];
-    }
+    // Connected bricks share a Box2D body. Walk their links while every
+    // neighbor is still alive, then destroy each shared body exactly once.
+    std::set<b2BodyId> bodies;
+    for (Blok *brick : m_vpoBloks)
+        brick->ClearPhysics(&bodies);
+    for (b2BodyId body : bodies)
+        PHYSICS.DestroyBody(body);
+    for (Blok *brick : m_vpoBloks)
+        delete brick;
 
     m_vpoBloks.clear();
+    m_drawOrder.clear();
 }
 
 void GameState::RegenPhysics()
@@ -183,7 +188,6 @@ void GameState::SetDragging(Blok *poDragged, int x, int y)
     m_poSelectedBlok = poDragged;
     SetState(GS_Drag_Free);
     m_poSelectedBlok->SetRenderState(Blok::BRS_GLOW);
-    // m_poSelectedLego->CalculateWeights();
 }
 
 void GameState::SetSplitDragging(Blok *poDragged, int x, int y)
@@ -191,13 +195,14 @@ void GameState::SetSplitDragging(Blok *poDragged, int x, int y)
     m_poSelectedBlok = poDragged;
     SetState(GS_Drag_Splitting);
     m_poSelectedBlok->SetRenderState(Blok::BRS_NO_ATTACH);
-    // m_poSelectedLego->CalculateWeights();
 }
 
 void GameState::MoveSelected(int x, int y, int deltaX, int deltaY)
 {
     if (m_iState == GS_Drag_Mating)
     {
+        // While the two faces line up, measure the drag from the snap point.
+        // Pushing them together commits the join. Pulling away frees the brick.
         m_iMateDeltaX += deltaX;
         m_iMateDeltaY += deltaY;
 
@@ -489,26 +494,36 @@ Blok *GameState::MateSearch(Blok *poBlok)
     return NULL;
 }
 
-void GameState::Draw(HDC hdc)
+void GameState::Draw()
 {
-    RegroupBloks();
+    // A group is one connected construction. Its first brick in the scene
+    // anchors the layout, even when its other bricks occur later in the list.
+    for (Blok *brick : m_vpoBloks)
+        brick->SetGroup(0);
 
-    std::set<Blok *> drawnBloks; // Temporary set to track drawn Bloks
-    int currentGroup = 0;
-
-    // Draw the Bloks in groups
-    while (drawnBloks.size() < m_vpoBloks.size())
+    m_groupWriteOffsets.clear();
+    size_t brickCount = 0;
+    for (Blok *brick : m_vpoBloks)
     {
-        for (unsigned int i = 0; i < m_vpoBloks.size(); i++)
+        if (brick->GetGroup() == 0)
         {
-            if (m_vpoBloks[i]->GetGroup() == currentGroup)
-            {
-                m_vpoBloks[i]->DrawBlok(hdc);
-                drawnBloks.insert(m_vpoBloks[i]); // Add to the set
-            }
+            m_groupWriteOffsets.push_back(brickCount);
+            const int group = static_cast<int>(m_groupWriteOffsets.size());
+            brickCount += brick->LayoutGroup(group);
         }
-        currentGroup++;
     }
+
+    // Give each group a consecutive slice of the draw list. Filling those
+    // slices in scene order preserves which brick wins at equal pixel depth.
+    m_drawOrder.resize(brickCount);
+    for (Blok *brick : m_vpoBloks)
+    {
+        size_t &next = m_groupWriteOffsets[brick->GetGroup() - 1];
+        m_drawOrder[next++] = brick;
+    }
+
+    for (Blok *brick : m_drawOrder)
+        brick->DrawBlok();
 }
 
 void GameState::ResetPhysics()
@@ -517,20 +532,5 @@ void GameState::ResetPhysics()
     {
         m_vpoBloks[i]->SetStatic(true);
         m_vpoBloks[i]->SetStatic(false);
-    }
-}
-
-void GameState::RegroupBloks()
-{
-    int currentGroup = 1; // current group of bloks
-
-    std::map<Blok *, int> used; // map for marking bloks where we already were
-    for (unsigned int i = 0; i < m_vpoBloks.size(); i++)
-    {
-        if (used[m_vpoBloks[i]] == 0)
-        {
-            m_vpoBloks[i]->Regroup(used, currentGroup);
-            currentGroup++;
-        }
     }
 }

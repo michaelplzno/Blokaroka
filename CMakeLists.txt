@@ -1,58 +1,31 @@
-cmake_minimum_required (VERSION 3.12)
-
-message (STATUS "Building Blokaroka .. ")
+cmake_minimum_required(VERSION 3.22)
 project(Blokaroka LANGUAGES CXX)
-set(executable_name "Blokaroka")
 
-# Set CMP0079 policy to NEW
-cmake_policy(SET CMP0079 NEW)
-
-# Add Box2D library
+# Box2D uses the static MSVC runtime. Choose the same default for the game
+# so both sides of the library boundary use the same allocator.
+if(MSVC AND NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
 add_subdirectory(extern/box2d)
 
-# Include directories
-include_directories(
-    ${PROJECT_SOURCE_DIR}/extern/box2d/include
-    ${PROJECT_SOURCE_DIR}/src
-)
-
-# Include source files
-include(src/sources.cmake)
-# Include source files
-set(SOURCES
+# Keep the executable in the top-level build directory for the VS Code
+# launch configurations and the Microsoft Store packaging script.
+add_executable(Blokaroka WIN32
     src/Blokaroka.cpp
-    src/Renderer.cpp
+    src/Blok.cpp
     src/GameState.cpp
     src/Physics.cpp
-    src/Blok.cpp
-    src/resource.h
+    src/Renderer.cpp
     src/resource.rc
-    # Add other source files here if needed
 )
-
-# Add executable target
-add_executable(${executable_name} ${SOURCES})
-
-# Link Box2D library
-target_link_libraries(${executable_name} box2d)
-
-# Specify subsystem and entry point for Windows
-if (WIN32)
-    set_target_properties(${executable_name} PROPERTIES
-        LINK_FLAGS "/SUBSYSTEM:WINDOWS /ENTRY:WinMainCRTStartup"
-    )
+target_link_libraries(Blokaroka PRIVATE box2d)
+if(MSVC)
+    target_compile_options(Blokaroka PRIVATE $<$<CONFIG:Release>:/fp:fast>)
+    target_link_options(Blokaroka PRIVATE /ENTRY:WinMainCRTStartup)
 endif()
+set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT Blokaroka)
 
-# Add release build options
-set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} /O2 /Ob2 /DNDEBUG")
-
-# Add a task to build the release build
 add_custom_target(build_release
-    COMMAND ${CMAKE_COMMAND} --build . --config Release
-    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
-    COMMENT "Building the release version of ${executable_name}"
+    COMMAND ${CMAKE_COMMAND} --build "${CMAKE_BINARY_DIR}" --config Release --target Blokaroka
+    COMMENT "Building the release version of Blokaroka"
 )
-
-add_subdirectory(src)
-
-

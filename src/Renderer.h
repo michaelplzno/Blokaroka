@@ -55,19 +55,18 @@ class Renderer
     };
 
     Renderer()
-        : hWnd(NULL), m_HDC(NULL), m_bRight(false), m_Width(0), m_Height(0),
-          m_ausZBuffer(NULL), m_iLastMouseX(0), m_iLastMouseY(0),
-          m_fLastMessageTime(-100.0f)
+        : hWnd(NULL), m_bRight(false), m_Width(0), m_Height(0),
+          m_iLastMouseX(0), m_iLastMouseY(0), m_fLastMessageTime(-100.0f)
     {
         m_lastMessage[0] = '\0';
     };
 
-    void InitRenderer(HINSTANCE hInstance);
+    bool InitRenderer(HINSTANCE hInstance);
 
     void Shutdown();
 
     void SetPixel(int x, int y, COLORREF color, unsigned int depth = 0,
-                  float fAlpha = 1.0f, float fSourceBlend = 1.0f);
+                  float fAlpha = 1.0f);
     void Rectangle(int left, int top, int right, int bottom, COLORREF color,
                    unsigned int depth = 0, float fAlpha = 1.0f);
 
@@ -104,7 +103,6 @@ class Renderer
     // Windows message handling and instance handles.
     HINSTANCE m_hInstance;
     HWND hWnd;
-    HDC m_HDC;
     NOTIFYICONDATA m_tnd;
     HMENU m_hPopupMenu;
 
@@ -121,10 +119,10 @@ class Renderer
     int m_Width;  // Size of the window.
     int m_Height; // Size of the window.
 
-    Image m_Image;
+    Image m_Image{};
 
     // With the ZBuffer we can handle blocks that overlap more correctly.
-    unsigned int *m_ausZBuffer;
+    std::vector<unsigned int> m_depthBuffer;
 
     // Helper function for drawing circles.
     void circlePoints(int cx, int cy, int x, int y, COLORREF color,

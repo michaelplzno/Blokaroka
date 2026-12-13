@@ -1,8 +1,8 @@
 /**
  * @file GameState.h
- * @brief This file contains the definition of the GameState enumeration.
+ * @brief Owns the scene and coordinates brick interactions.
  *
- * The game state is largley a list of the current game objects and their data.
+ * The game state is largely a list of the current game objects and their data.
  * It contains a list of Bloks (Blok.cpp) and manages their interactions.
  *
  * The GameState is a singleton that can be accessed with GAMESTATE. There
@@ -52,34 +52,20 @@
 class GameState
 {
   public:
-    // Game state for what the global status of the game is.
+    // "Mating" is the original name for previewing a snap between bricks.
     enum
     {
-        GS_Static, // Bloks are not being interacted with, but due to phyics may
-                   // still be moving.
-        GS_Drag_Free,   // Bloks are being dragged around freely.
-        GS_Drag_Mating, // Bloks are being dragged for mating, and will snap to
-                        // the nearest mate.
-        GS_Drag_Splitting // When bloks have just been split, they are in this
-                          // state.
+        GS_Static,        // No drag is active. Physics can still move bricks.
+        GS_Drag_Free,     // A construction follows the mouse.
+        GS_Drag_Mating,   // A pair is aligned and ready to join.
+        GS_Drag_Splitting // The newly separated piece can be pulled away.
     };
-
-    /**
-     * @brief Constructor for the GameState class.
-     *
-     * This constructor initializes the GameState object.
-     */
-    GameState()
-        : m_iMateDeltaX(0), m_iMateDeltaY(0), m_iState(0), m_poMovingMate(NULL),
-          m_poStaticMate(NULL), m_poSelectedBlok(NULL), m_vpoBloks(NULL)
-    {
-    }
 
     void GenerateRandomBloks(); // Generate a random gamestate at the beginning
                                 // of a run or on reset.
-    void Update();       // Call this every frame to update Bolk positions from
+    void Update();       // Call this every frame to update brick positions from
                          // physics engine.
-    void Draw(HDC hdc);  // Draw the current gamestate to the screen.
+    void Draw();         // Draw the current gamestate to the screen.
     void ClearBloks();   // Delete the entire list of Bloks and destroy their
                          // physics entities.
     void RegenPhysics(); // Find any Blok without a physics entity and create
@@ -124,21 +110,25 @@ class GameState
 
     Blok *MateSearch(Blok *poBlok);
 
-    void RegroupBloks();
-
     std::vector<Blok *> m_vpoBloks; // List of all Bloks in the game.
 
   private:
-    bool m_bMateUp; // True if the mate is above the current blok.
+    // Scratch space reused between frames as bricks are joined and split.
+    std::vector<size_t> m_groupWriteOffsets;
+    std::vector<Blok *> m_drawOrder;
 
-    Blok *m_poMovingMate;   // Blok that is currently being dragged.
-    Blok *m_poStaticMate;   // Blok that is currently being mated with.
-    Blok *m_poSelectedBlok; // Blok that is currently selected.
+    bool m_bMateUp = false; // True if the mate is above the current blok.
 
-    int m_iState; // Current game state, usually GS_Static.
+    Blok *m_poMovingMate = nullptr; // Blok that is currently being dragged.
+    Blok *m_poStaticMate = nullptr; // Blok that is currently being mated with.
+    Blok *m_poSelectedBlok = nullptr; // Blok that is currently selected.
 
-    int m_iMateDeltaX; // Amount the mouse has moved (X) since mating started.
-    int m_iMateDeltaY; // Amount the mouse has moved (Y) since mating started.
+    int m_iState = GS_Static; // Current game state, usually GS_Static.
+
+    int m_iMateDeltaX =
+        0; // Amount the mouse has moved (X) since mating started.
+    int m_iMateDeltaY =
+        0; // Amount the mouse has moved (Y) since mating started.
 };
 
 extern GameState GAMESTATE;

@@ -84,6 +84,9 @@ void Physics::Init()
     worldDef.gravity = gravity;
 
     m_worldId = b2CreateWorld(&worldDef);
+    b2World_EnableSleeping(m_worldId, true);
+    b2World_EnableWarmStarting(m_worldId, true);
+    b2World_EnableContinuous(m_worldId, true);
 
     m_debugDraw = b2DefaultDebugDraw();
     m_debugDraw.DrawCircle = DrawCircle;
@@ -181,9 +184,7 @@ void Physics::Init()
 
 void Physics::Update()
 {
-    b2World_EnableSleeping(m_worldId, true);
-    b2World_EnableWarmStarting(m_worldId, true);
-    b2World_EnableContinuous(m_worldId, true);
+    // Cap long frames so pausing in a menu cannot fling bricks on resume.
     float cappedT = g_fDeltaT;
     if (cappedT > 1.0f / 30.0f)
     {

@@ -1,47 +1,42 @@
 #include "Blok.h"
+#include <algorithm>
 
-Blok::~Blok()
+// Start at one brick and lay out its connected neighbors. Marking each brick
+// before following its links lets a closed loop of bricks meet itself safely.
+// Use the current dimensions so attached bricks grow together during the pop.
+size_t Blok::LayoutGroup(int group)
 {
-    /* if (m_poLeft == NULL && m_poPhysicsBody != NULL)
-     {
-         PHYSICS.DestroyBody(m_poPhysicsBody);
-     }*/
-}
+    m_iGroup = group;
+    size_t count = 1;
 
-void Blok::Regroup(std::map<Blok *, int> &used, int currentGroup)
-{
-    m_iGroup = used[this] = currentGroup; // mark that we were here
-
-    int offset = BLOK_WIDTH - m_width;
-
-    // check if there top blok and if we weren't here
-    if (HasTop() && !used[m_poTop])
+    if (HasTop() && m_poTop->GetGroup() == 0)
     {
         m_poTop->m_iRenderX = m_iRenderX;
         m_poTop->m_iRenderY = m_iRenderY - m_height;
-        m_poTop->Regroup(used, currentGroup);
+        count += m_poTop->LayoutGroup(group);
     }
 
-    if (HasLeft() && !used[m_poLeft])
+    if (HasLeft() && m_poLeft->GetGroup() == 0)
     {
         m_poLeft->m_iRenderX = m_iRenderX - m_width;
         m_poLeft->m_iRenderY = m_iRenderY;
-        m_poLeft->Regroup(used, currentGroup);
+        count += m_poLeft->LayoutGroup(group);
     }
 
-    if (HasBottom() && !used[m_poBottom])
+    if (HasBottom() && m_poBottom->GetGroup() == 0)
     {
         m_poBottom->m_iRenderX = m_iRenderX;
         m_poBottom->m_iRenderY = m_iRenderY + m_height;
-        m_poBottom->Regroup(used, currentGroup);
+        count += m_poBottom->LayoutGroup(group);
     }
 
-    if (HasRight() && !used[m_poRight])
+    if (HasRight() && m_poRight->GetGroup() == 0)
     {
         m_poRight->m_iRenderX = m_iRenderX + m_width;
         m_poRight->m_iRenderY = m_iRenderY;
-        m_poRight->Regroup(used, currentGroup);
+        count += m_poRight->LayoutGroup(group);
     }
+    return count;
 }
 
 int Blok::GetWidth()
@@ -91,98 +86,27 @@ int Blok::GetColorID()
     return -1;
 }
 
-void Blok::DrawBlok(HDC hdc)
+// Scale all three color channels alike. Capping each one keeps bright
+// highlights from wrapping back to black when they exceed the byte range.
+static COLORREF Shade(COLORREF color, float brightness)
 {
-    float fDarkerMod = .4f;
-    float fBrighterMod = 1.6f;
-    float fMyMod = 1.0f;
-    float fAlpha = 1.0f;
+    const auto channel = [brightness](BYTE value) {
+        return static_cast<BYTE>((std::min)(255.0f, value * brightness));
+    };
+    return RGB(channel(GetRValue(color)), channel(GetGValue(color)),
+               channel(GetBValue(color)));
+}
 
-    if (m_iRenderState == Blok::BRS_GLOW)
-    {
-        fDarkerMod *= 1.5f;
-        fBrighterMod *= 1.5f;
-        fMyMod *= 1.5f;
-    }
+void Blok::DrawBlok()
+{
+    const float brightness = m_iRenderState == BRS_GLOW ? 1.5f : 1.0f;
+    const float fAlpha = m_iRenderState == BRS_NO_ATTACH ? 0.5f : 1.0f;
+    const COLORREF darker = Shade(m_wColor, 0.4f * brightness);
+    const COLORREF brighter = Shade(m_wColor, 1.6f * brightness);
+    const COLORREF brightest = Shade(m_wColor, 2.25f);
+    const COLORREF normal = Shade(m_wColor, brightness);
 
-    if (m_iRenderState == Blok::BRS_NO_ATTACH)
-    {
-        fAlpha = .5f;
-    }
-
-    COLORREF darker =
-        RGB(GetRValue(m_wColor) * fDarkerMod, GetGValue(m_wColor) * fDarkerMod,
-            GetBValue(m_wColor) * fDarkerMod);
-
-    COLORREF brighter = m_wColor;
-    float newR = GetRValue(m_wColor) * fBrighterMod;
-    float newG = GetGValue(m_wColor) * fBrighterMod;
-    float newB = GetBValue(m_wColor) * fBrighterMod;
-
-    if (newR > 255)
-    {
-        newR = 255;
-    }
-
-    if (newG > 255)
-    {
-        newG = 255;
-    }
-
-    if (newB > 255)
-    {
-        newB = 255;
-    }
-
-    brighter = RGB(newR, newG, newB);
-
-    COLORREF brightest = m_wColor;
-    newR = GetRValue(m_wColor) * 2.25f;
-    newG = GetGValue(m_wColor) * 2.25f;
-    newB = GetBValue(m_wColor) * 2.25f;
-
-    if (newR > 255)
-    {
-        newR = 255;
-    }
-
-    if (newG > 255)
-    {
-        newG = 255;
-    }
-
-    if (newB > 255)
-    {
-        newB = 255;
-    }
-
-    brightest = RGB(newR, newG, newB);
-
-    COLORREF normal = m_wColor;
-    newR = GetRValue(m_wColor) * fMyMod;
-    newG = GetGValue(m_wColor) * fMyMod;
-    newB = GetBValue(m_wColor) * fMyMod;
-
-    if (newR >= 255)
-    {
-        newR = 255;
-    }
-
-    if (newG >= 255)
-    {
-        newG = 255;
-    }
-
-    if (newB >= 255)
-    {
-        newB = 255;
-    }
-
-    normal = RGB(newR, newG, newB);
-
-    unsigned int depth =
-        ComputeDepth(); // RENDER.GetWidth() * ((RENDER.GetHeight() -
-                        // m_iRenderY) + RENDER.GetWidth() - m_iRenderX);
+    const unsigned int depth = ComputeDepth();
     RENDER.Rectangle(m_iRenderX, m_iRenderY, m_iRenderX + m_width,
                      m_iRenderY + m_height, normal, depth, fAlpha);
 
@@ -224,17 +148,13 @@ void Blok::DrawBlok(HDC hdc)
 
     if (m_poTop == NULL && m_iRenderState != BRS_NO_ATTACH)
     {
-        // Draw Dot ////////////////////////////////////////////////////////
-        //  Draw the dot thing that connects to other Bloks              //
-
-        // RENDER.Circle((m_iRenderX + LEGO_WIDTH * .5f)-2, m_iRenderY -
-        // LEGO_WIDTH/4.0f, LEGO_WIDTH
-        // * .3f, darker, depth);
-
+        // Draw the exposed stud one vertical slice at a time. Its curved
+        // outline and moving highlight give a flat bitmap the look of plastic.
         int start = (int)(m_iRenderX + m_width * .15f);
         int end = (int)(m_iRenderX + m_width * .85f);
         int mid = (int)(m_iRenderX + m_width * .5f);
 
+        const int span = (std::max)(1, end - start);
         int height = (int)(m_height * .25f);
         int radius = (int)(m_width * .35f);
 
@@ -243,12 +163,17 @@ void Blok::DrawBlok(HDC hdc)
             int baseY = m_iRenderY - m_width / 4;
             int baseX = i - m_width / 4;
 
-            float realHeight = (.5f * sqrt((float)(radius * radius) -
-                                           (float)((i - mid) * (i - mid))));
+            // Rounding the diameter can put an edge sample just outside the
+            // circle, especially when the startup animation is only pixels
+            // wide.
+            int dx = i - mid;
+            int heightSquared = (std::max)(0, radius * radius - dx * dx);
+            float realHeight =
+                0.5f * std::sqrt(static_cast<float>(heightSquared));
             float chopped = realHeight - ((int)realHeight);
             baseY += (int)(realHeight);
 
-            float PercentDone = (float)(i - start) / (float)(end - start);
+            float PercentDone = static_cast<float>(i - start) / span;
             COLORREF myColor;
 
             if (i == start || i == end)
@@ -338,21 +263,6 @@ void Blok::DrawBlok(HDC hdc)
             }
         }
     }
-}
-
-void Blok::ClearBlok(HDC hdc)
-{
-    HBRUSH NewBrush = CreateSolidBrush(CLEAR_COLOR);
-    HPEN NewPen = CreatePen(PS_SOLID, 0, CLEAR_COLOR);
-
-    SelectObject(hdc, NewBrush);
-    SelectObject(hdc, NewPen);
-
-    Rectangle(hdc, m_iRenderX, m_iRenderY, m_iRenderX + BLOK_WIDTH,
-              m_iRenderY + BLOK_HEIGHT);
-
-    DeleteObject(NewBrush);
-    DeleteObject(NewPen);
 }
 
 bool Blok::CursorIntersectsPoint(int x, int y)
@@ -749,41 +659,9 @@ int Blok::ComputeDepth()
     {
         return m_poLeft->ComputeDepth();
     }
-    /*else if (HasBottom())
-    {
-        return m_poBottom->ComputeDepth();
-    }*/
-
+    // The leftmost brick gives the whole row a consistent overlap depth.
     return ((RENDER.GetHeight() - m_iRenderY) * RENDER.GetWidth() +
             RENDER.GetWidth() - m_iRenderX);
-}
-
-void Blok::RecursiveSetGroup(int group)
-{
-    if (m_iGroup != group)
-    {
-        m_iGroup = group;
-
-        if (m_poLeft != NULL)
-        {
-            m_poLeft->RecursiveSetGroup(group);
-        }
-
-        if (m_poRight != NULL)
-        {
-            m_poRight->RecursiveSetGroup(group);
-        }
-
-        if (m_poTop != NULL)
-        {
-            m_poTop->RecursiveSetGroup(group);
-        }
-
-        if (m_poBottom != NULL)
-        {
-            m_poBottom->RecursiveSetGroup(group);
-        }
-    }
 }
 
 void Blok::SetColorForMenu(int menu)
@@ -1808,35 +1686,20 @@ void Blok::InitPhysics(b2BodyId newBody, float offsetX, float offsetY)
     b2Vec2 pos = {offsetX, offsetY};
 
     m_shapePos = pos - b2Body_GetPosition(m_physicsBodyId);
-    // m_b2v2FixturePos.x -= BLOK_WIDTH * .75f * PIXELS_TO_PHYSICS;
-    // m_b2v2FixturePos.y -= BLOK_WIDTH * .75f * PIXELS_TO_PHYSICS;
+    // The drawn stud and slanted side make the silhouette asymmetric.
+    // Match the original collision footprint, slightly inset from the art.
+    constexpr float halfWidth = BLOK_WIDTH * 1.4f * 0.5f;
+    constexpr float centerShift = BLOK_WIDTH * 0.2f;
+    constexpr float left = (-halfWidth + centerShift) * PIXELS_TO_PHYSICS;
+    constexpr float right = (halfWidth + centerShift) * PIXELS_TO_PHYSICS;
+    constexpr float top =
+        (BLOK_WIDTH * 0.25f + BLOK_HEIGHT * 0.5f) * PIXELS_TO_PHYSICS;
+    b2Vec2 corners[] = {{right, top}, {right, -top}, {left, -top}, {left, top}};
+    for (b2Vec2 &corner : corners)
+        corner = m_shapePos + corner * 0.9f;
 
-    float shrinkage = 0.9f;
-    std::vector<b2Vec2> vertices;
-    b2Vec2 point = {
-        ((BLOK_WIDTH * 1.4f) * .5f + (BLOK_WIDTH * .2f)) * PIXELS_TO_PHYSICS,
-        (BLOK_WIDTH * .25f + BLOK_HEIGHT * .5f) * PIXELS_TO_PHYSICS};
-    vertices.push_back(m_shapePos + point * shrinkage);
-
-    point = {((BLOK_WIDTH * 1.4f) * .5f + (BLOK_WIDTH * .2f)) *
-                 PIXELS_TO_PHYSICS,
-             -(BLOK_WIDTH * .25f + BLOK_HEIGHT * .5f) * PIXELS_TO_PHYSICS};
-    vertices.push_back(m_shapePos + point * shrinkage);
-
-    point = {(-(BLOK_WIDTH * 1.4f) * .5f + (BLOK_WIDTH * .2f)) *
-                 PIXELS_TO_PHYSICS,
-             -(BLOK_WIDTH * .25f + BLOK_HEIGHT * .5f) * PIXELS_TO_PHYSICS};
-    vertices.push_back(m_shapePos + point * shrinkage);
-
-    point = {(-(BLOK_WIDTH * 1.4f) * .5f + (BLOK_WIDTH * .2f)) *
-                 PIXELS_TO_PHYSICS,
-             (BLOK_WIDTH * .25f + BLOK_HEIGHT * .5f) * PIXELS_TO_PHYSICS};
-    vertices.push_back(m_shapePos + point * shrinkage);
-
-    b2Hull hull = b2ComputeHull(vertices.data(), vertices.size());
-
-    b2Polygon shape =
-        b2MakePolygon(&hull, 0); // (b2Vec2(200.0f, 0.0f), b2Vec2(40.0f, 0.0f));
+    b2Hull hull = b2ComputeHull(corners, 4);
+    b2Polygon shape = b2MakePolygon(&hull, 0);
 
     b2ShapeDef shapeDef = b2DefaultShapeDef();
     shapeDef.density = 1.0f;

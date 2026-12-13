@@ -30,6 +30,24 @@ Small fixes to brick attaching.
 
 ---
 
+## Finding your way around the code
+
+Start in `src/Blokaroka.cpp`. The loop in `WinMain` reads desktop input, updates
+the bricks, steps Box2D, and presents one transparent frame over the desktop.
+
+| If you want to changeâ€¦ | Start here |
+| --- | --- |
+| How dragging, snapping, and splitting work | `src/GameState.cpp` coordinates the interaction. `src/Blok.cpp` maintains the links to neighboring bricks. |
+| Gravity or the borders of the desktop | `src/Physics.cpp` creates the Box2D world and its boundaries. A connected construction shares one body, with one shape per brick. |
+| The look of a brick | `Blok::DrawBlok` draws the face, edges, and stud. `Renderer::SetPixel` handles transparency and overlap. |
+| Mouse input, the tray menu, or the overlay window | `src/Renderer.cpp` translates Windows events into game actions and sends the finished bitmap to Windows. |
+| Which parts of a layout survive a restart | `GameState::DumpGamestate` writes brick positions, colors, and neighbor indices. `ReadGamestate` reconnects the bricks when the file is opened. |
+
+Two coordinate systems meet here. Windows counts pixels downward from the top
+of the screen. Box2D counts upward in world units. Use `Renderer::Pixel` to
+convert at that boundary. Bricks also have separate render positions so the
+startup animation can grow an attached construction without moving its physics body.
+
 # Compiling Guide 
 
 ## Microsoft Store package
@@ -96,24 +114,21 @@ Install the following extensions in VSCode:
 If you haven't already cloned the project, use Git to clone it.
 
 ```
-git clone https://github.com/michaelplzno/Blokaroka Blokaroka
+git clone --recurse-submodules https://github.com/michaelplzno/Blokaroka Blokaroka
 cd Blokaroka
 ```
 
 You may need to configure git to work on your machine if this is the first github project you've used, search online for extra instructions.
 
 
-# -4- Download and Add Box2D to the `extern` Directory
-1. **Download Box2D:**  
-   Clone the Box2D repository into the `extern` directory.
-```
-git clone https://github.com/erincatto/box2d.git extern/box2d
-```
+# -4- Set up Box2D
+The clone command above includes the revision of Box2D used by this project.
+For an existing checkout with an empty `extern/box2d` directory, run this
+from the project root.
 
-3. **Ensure Box2D is Included in the Build:**  
-   The `CMakeLists.txt` file already includes the following line to add Box2D.
-```
-add_subdirectory(extern/box2d)
+```powershell
+git submodule sync
+git submodule update --init --recursive
 ```
 
 # -5- Configure the C++ Formatter (The line width for the project is 80 characters!)
@@ -152,7 +167,8 @@ add_subdirectory(extern/box2d)
 2. **Build from the Terminal:**  
    Alternatively, you can build the project manually from the terminal.
 ```
-cmake --build build --config Debug
+cmake -S . -B build -G "Visual Studio 17 2022" -A Win32
+cmake --build build --config Debug --target Blokaroka
 ```
 
 # -8- Run the Application
@@ -166,11 +182,11 @@ cmake --build build --config Debug
 
 # -9- Troubleshooting
 1. **Missing Dependencies:**  
-   Ensure Box2D is correctly cloned into the `box2d` directory.
+   Check that `extern/box2d/CMakeLists.txt` exists. Step 4 installs the pinned dependency.
 
 2. **Common Errors:**  
    - `wcscpy_s` errors: Ensure you are using the correct arguments for `wcscpy_s` (destination buffer, buffer size, source string).  
-   - Linker errors: Ensure all source files are listed in the `CMakeLists.txt` file under `set(SOURCES ...)`.
+   - Linker errors: Ensure all source files are listed in the `CMakeLists.txt` file in the `add_executable(Blokaroka ...)` source list.
 
 
 # Summary of Tools and Extensions

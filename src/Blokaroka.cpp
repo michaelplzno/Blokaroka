@@ -18,13 +18,14 @@ float g_fElapsedTime = 0.0f; // total elapsed time since start
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
                    PSTR pstrCmdLine, int iCmdShow)
 {
-    // srand(static_cast<unsigned int>(time(nullptr))); // Set random seed
-
     const wchar_t UniqueMutex[] = L"one_instance_only_some_num_1982756";
     HANDLE hHandle = CreateMutexW(NULL, TRUE, UniqueMutex);
 
+    if (!hHandle)
+        return 1;
     if (ERROR_ALREADY_EXISTS == GetLastError())
     {
+        CloseHandle(hHandle);
         return 1;
     }
 
@@ -34,12 +35,17 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     g_dFrequency = double(li.QuadPart);
 
     // - - - Command Line- - - - - - - //
-    if (gHandleCommandLineArgs(pstrCmdLine) == false)
+    if (!gHandleCommandLineArgs(pstrCmdLine))
     {
+        CloseHandle(hHandle);
         return 0;
     }
 
-    RENDER.InitRenderer(hInstance);
+    if (!RENDER.InitRenderer(hInstance))
+    {
+        CloseHandle(hHandle);
+        return 1;
+    }
     PHYSICS.Init();
 
     // Try to read the gamestate from the best existing gamestate location.
@@ -54,8 +60,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
     RENDER.m_bNeedsPop = true; // set to true to pop the bloks
 
-    // Main Game Loop, continue to loop while alive and Handle Windows, Update,
-    // Physics, Render, and Present, then sleep a bit to not hog the processor.
+    // Input can join or split a construction. GameState then creates any
+    // missing bodies and copies the last simulated positions to the bricks.
+    // Box2D advances one step while the renderer draws that snapshot.
     while (g_bIsAppAlive)
     {
         if (RENDER.m_bNeedsPop)
@@ -67,11 +74,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         gUpdateTime();
 
         RENDER.HandleWindows();
+        if (!g_bIsAppAlive)
+            break;
         GAMESTATE.Update();
         PHYSICS.UpdateMouse();
         PHYSICS.Update();
         RENDER.RenderFrame();
-
         RENDER.PresentFrame();
 
         Sleep(1);
@@ -79,12 +87,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
     RENDER.Shutdown();
 
+    // Keep the instance lock until the next launch can read a complete save.
+    GAMESTATE.DumpGamestate(gGetExistingSaveFilePath());
     ReleaseMutex(hHandle);
     CloseHandle(hHandle);
-
-    // Save the gamestate in the location where it exists, or the best place for
-    // it.
-    GAMESTATE.DumpGamestate(gGetExistingSaveFilePath());
 
     return 0;
 }
@@ -108,63 +114,38 @@ bool gHandleCommandLineArgs(PSTR pstrCmdLine)
     return true;
 }
 
-void gPopBloks()
+// Only the artwork changes size during the pop. LayoutGroup positions the
+// neighbors at this width each frame, so their edges stay joined as they grow.
+static void DrawPopFrame(int width)
 {
-    // setting every bloks size to minimum
-    for (unsigned int i = 0; i < GAMESTATE.m_vpoBloks.size(); ++i)
+    for (Blok *brick : GAMESTATE.m_vpoBloks)
     {
-        GAMESTATE.m_vpoBloks[i]->SetWidth(1);
-        GAMESTATE.m_vpoBloks[i]->SetHeight(4);
+        brick->SetWidth(width);
+        brick->SetHeight(width + BLOK_HEIGHT - BLOK_WIDTH);
     }
 
     gUpdateTime();
-
     RENDER.HandleWindows();
-    RENDER.RenderFrame();
-    RENDER.PresentFrame();
-
-    for (int size = 1; size < BLOK_WIDTH + 5; ++size)
+    if (g_bIsAppAlive)
     {
-        // adding 1 to width and height of ever blok
-        for (unsigned int i = 0; i < GAMESTATE.m_vpoBloks.size(); ++i)
-        {
-
-            GAMESTATE.m_vpoBloks[i]->SetWidth(
-                GAMESTATE.m_vpoBloks[i]->GetWidth() + 1);
-
-            GAMESTATE.m_vpoBloks[i]->SetHeight(
-                GAMESTATE.m_vpoBloks[i]->GetHeight() + 1);
-        }
-
-        gUpdateTime();
-
-        RENDER.HandleWindows();
         RENDER.RenderFrame();
         RENDER.PresentFrame();
+    }
+}
 
-        // sleep, so we can see the animation
+void gPopBloks()
+{
+    constexpr int largestWidth = BLOK_WIDTH + 5;
+    DrawPopFrame(1);
+    for (int width = 2; width <= largestWidth && g_bIsAppAlive; ++width)
+    {
+        DrawPopFrame(width);
         Sleep(1);
     }
-
-    for (int size = BLOK_WIDTH + 5; size > BLOK_WIDTH; --size)
+    for (int width = largestWidth - 1; width >= BLOK_WIDTH && g_bIsAppAlive;
+         --width)
     {
-        // subtract 1 from width and height of ever blok
-        for (unsigned int i = 0; i < GAMESTATE.m_vpoBloks.size(); ++i)
-        {
-            GAMESTATE.m_vpoBloks[i]->SetWidth(
-                GAMESTATE.m_vpoBloks[i]->GetWidth() - 1);
-
-            GAMESTATE.m_vpoBloks[i]->SetHeight(
-                GAMESTATE.m_vpoBloks[i]->GetHeight() - 1);
-        }
-
-        gUpdateTime();
-
-        RENDER.HandleWindows();
-        RENDER.RenderFrame();
-        RENDER.PresentFrame();
-
-        // sleep, so we can see the animation
+        DrawPopFrame(width);
         Sleep(1);
     }
 }

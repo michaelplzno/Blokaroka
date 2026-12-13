@@ -1,4 +1,6 @@
 #include "Renderer.h"
+#include <algorithm>
+#include <cstring>
 
 b2Vec2 Renderer::Pixel::ToPhysics()
 {
@@ -197,9 +199,33 @@ LRESULT CALLBACK KeyHookWndProc(int nCode, WPARAM wParam, LPARAM lParam)
     return CallNextHookEx(NULL, nCode, wParam, lParam);
 }
 
-ITaskbarList3 *pTaskbarList = nullptr;
+// The thumbnail button is optional. Explorer may be unavailable, for example
+// when the desktop session is starting. The tray menu still handles gravity.
+static void AddGravityThumbnailButton(HWND window, HINSTANCE instance)
+{
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))
+        return;
 
-// Windows protocal handler function.
+    ITaskbarList3 *taskbar = nullptr;
+    if (SUCCEEDED(CoCreateInstance(CLSID_TaskbarList, nullptr,
+                                   CLSCTX_INPROC_SERVER,
+                                   IID_PPV_ARGS(&taskbar))))
+    {
+        if (SUCCEEDED(taskbar->HrInit()))
+        {
+            THUMBBUTTON button{};
+            button.dwMask = THB_ICON | THB_TOOLTIP | THB_FLAGS;
+            button.iId = SUBMENU_GRAVITY;
+            button.hIcon = LoadIcon(instance, MAKEINTRESOURCE(IDI_ICON2));
+            wcscpy_s(button.szTip, L"Blokaroka");
+            button.dwFlags = THBF_ENABLED;
+            taskbar->ThumbBarAddButtons(window, 1, &button);
+        }
+        taskbar->Release();
+    }
+    CoUninitialize();
+}
+
 LRESULT CALLBACK WndProc(HWND hWnd, UINT uMessage, WPARAM wParam, LPARAM lParam)
 {
     // Switch the windows message to figure out what it is
@@ -410,16 +436,13 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMessage, WPARAM wParam, LPARAM lParam)
     }
 
     case WM_PAINT: {
+        // PresentFrame supplies the whole layered image. Acknowledge this
+        // request so Windows can deliver the next paint when needed.
+        ValidateRect(hWnd, nullptr);
         return 0;
     }
 
     case WM_DESTROY: // The window is about to be closed
-        // Clean up Taskbar interface
-        if (pTaskbarList)
-        {
-            pTaskbarList->Release();
-            pTaskbarList = nullptr;
-        }
         PostQuitMessage(0);
     case WM_CLOSE: {
         // Our main window is closing.  This means we want our app to exit.
@@ -439,9 +462,9 @@ Renderer RENDER;
 
 void Renderer::HandleWindows()
 {
-    // Deal with windows... we all have to
+    // Process queued input before the next physics step.
     MSG msg;
-    if (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE))
+    while (g_bIsAppAlive && PeekMessage(&msg, NULL, 0, 0, PM_REMOVE))
     {
         if (msg.message == WM_QUIT)
         {
@@ -458,53 +481,13 @@ void Renderer::HandleWindows()
 
 void Renderer::RenderFrame(void)
 {
-    BYTE *pPixel = NULL;
+    // A zero alpha byte makes the desktop visible between bricks. Clear the
+    // depth at the same time so every frame starts with an empty scene.
+    std::memset(m_Image.pPixels, 0,
+                static_cast<size_t>(m_Image.pitch) * m_Image.height);
+    std::fill(m_depthBuffer.begin(), m_depthBuffer.end(), 0u);
 
-    if (m_Image.width * 4 == m_Image.pitch)
-    {
-        /* This is a special case. When the image width is already a multiple
-         * of 4 the image does not require any padding bytes at the end of each
-         * scan line. Consequently we do not need to address each scan line
-         * separately. This is much faster than the below case where the image
-         * width is not a multiple of 4.
-         */
-        int i = 0;
-        int totalBytes = m_Image.width * m_Image.height * 4;
-
-        for (i = 0; i < totalBytes; i += 4)
-        {
-            pPixel = &m_Image.pPixels[i];
-            pPixel[0] = 0;
-            pPixel[1] = 0;
-            pPixel[2] = 0;
-            pPixel[3] = 0;
-        }
-    }
-    else
-    {
-        /* Width of the image is not a multiple of 4. So padding bytes have
-         * been included in the DIB's pixel data. Need to address each scan
-         * line separately. This is much slower than the above case where the
-         * width of the image is already a multiple of 4.
-         */
-        int x = 0;
-        int y = 0;
-
-        for (y = 0; y < m_Image.height; ++y)
-        {
-            for (x = 0; x < m_Image.width; ++x)
-            {
-                pPixel = &m_Image.pPixels[(y * m_Image.pitch) + (x * 4)];
-                pPixel[0] = 0;
-                pPixel[1] = 0;
-                pPixel[2] = 0;
-                pPixel[3] = 0;
-            }
-        }
-    }
-
-    GAMESTATE.Draw(m_HDC);
-
+    GAMESTATE.Draw();
     PHYSICS.Draw();
 }
 
@@ -520,7 +503,7 @@ void Renderer::PresentFrame()
     hPrevObj = SelectObject(m_Image.hdc, m_Image.hBitmap);
     ClientToScreen(hWnd, &ptDest);
 
-    if (UpdateLayeredWindow(hWnd, GetDC(hWnd), &ptDest, &client, m_Image.hdc,
+    if (UpdateLayeredWindow(hWnd, nullptr, &ptDest, &client, m_Image.hdc,
                             &ptSrc, 0, &blendFunc, ULW_ALPHA) == 0)
     {
         char buff[300];
@@ -533,81 +516,32 @@ void Renderer::PresentFrame()
     }
 
     SelectObject(m_Image.hdc, hPrevObj);
-
-    // clear zbufer;
-    for (unsigned int i = 0; i < (unsigned int)(m_Width * m_Height); i++)
-    {
-        m_ausZBuffer[i] = 0;
-    }
 }
 
-void Renderer::InitRenderer(HINSTANCE hInstance)
+bool Renderer::InitRenderer(HINSTANCE hInstance)
 {
     m_hInstance = hInstance;
 
-    // ************************ WINDOWS INIT CODE ************************ \\
-    //                                                                     \\
-
-    m_bRight = false;
-
-    WNDCLASSEXW wc; // The window class used to create our window
-
-    // The name of our class and also the title to our window
-    LPCWSTR strAppName = L"Blokaroka";        // App Name
-    char strAppNameBuffer[128] = "Blokaroka"; // Tooltip text.
-
-    // Fill in the window class with the attributes for our main window
-
-    // The size of this struture in bytes
-    wc.cbSize = sizeof(WNDCLASSEX);
-
-    //  The style of the window.
-    wc.style = CS_HREDRAW | CS_VREDRAW | CS_OWNDC;
-    // Useless information.  Just set to zero.
-    wc.cbClsExtra = 0;
-    // Useless information.  Just set to zero.
-    wc.cbWndExtra = 0;
-    // The name of our event handler
+    const wchar_t appName[] = L"Blokaroka";
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.style = CS_HREDRAW | CS_VREDRAW;
     wc.lpfnWndProc = WndProc;
-    // A handle to the applications instance
     wc.hInstance = hInstance;
-    // The handle to the brush to use for the window background
-    wc.hbrBackground = CreateSolidBrush(CLEAR_COLOR);
-    // A handle to the icon to use for the window
     wc.hIcon = LoadIcon(hInstance, MAKEINTRESOURCE(IDI_ICON1));
-    // A handle to a smaller version of the apps icon
     wc.hIconSm = LoadIcon(hInstance, MAKEINTRESOURCE(IDI_ICON2));
-    // A handle to the cursor to use while the mouse is over our window
     wc.hCursor = LoadCursor(NULL, IDC_HAND);
-    // A handle to the resource to use as our menu
-    wc.lpszMenuName = NULL;
-    // The human readable name for this class
-    wc.lpszClassName = strAppName;
+    wc.lpszClassName = appName;
+    if (!RegisterClassExW(&wc))
+        return false;
 
-    // Register the class with windows
-    RegisterClassExW(&wc);
-
-    // make sure the window is created with the correct game area as opposed to
-    // correct outer size
-    int xAdd, yAdd;
-    xAdd = yAdd = 0;
-    DWORD winType = WS_POPUP | WS_VISIBLE;
-    DWORD exWinType = WS_EX_LAYERED | WS_EX_TOPMOST;
-
-    // Create the window based on the previous class
-    hWnd =
-        CreateWindowExW(exWinType | WS_EX_APPWINDOW, // Advanced style settings
-                        strAppName,                  // The name of the class
-                        strAppName,                  // The window caption
-                        winType,                     // The window style
-                        0,                           // The initial x position
-                        0,                           // The initial y position
-                        1280,
-                        1000,      // The initial width / height
-                        NULL,      // Handle to parent window
-                        NULL,      // Handle to the menu
-                        hInstance, // Handle to the apps instance
-                        NULL);     // Advanced context
+    // A layered popup gives the desktop toy its transparent, borderless
+    // surface. PresentFrame supplies its final size with the first bitmap.
+    hWnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_APPWINDOW,
+                           appName, appName, WS_POPUP | WS_VISIBLE, 0, 0, 1280,
+                           1000, nullptr, nullptr, hInstance, nullptr);
+    if (!hWnd)
+        return false;
 
     if (SetWindowsHookEx(13, KeyHookWndProc, GetModuleHandle(NULL), NULL) ==
         NULL)
@@ -615,7 +549,7 @@ void Renderer::InitRenderer(HINSTANCE hInstance)
         MessageBox(NULL, TEXT("ok"), TEXT("Unable to load function(s)."),
                    MB_OK);
         g_bIsAppAlive = false;
-        return;
+        return false;
     }
 
     if (SetWindowsHookEx(14, MouseHookWndProc, GetModuleHandle(NULL), NULL) ==
@@ -624,71 +558,23 @@ void Renderer::InitRenderer(HINSTANCE hInstance)
         MessageBox(NULL, TEXT("ok"), TEXT("Unable to load function(s)."),
                    MB_OK);
         g_bIsAppAlive = false;
-        return;
+        return false;
     }
 
-    // Create the Taskbar interface
-    HRESULT hr =
-        CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER,
-                         IID_PPV_ARGS(&pTaskbarList));
-    if (FAILED(hr) || FAILED(pTaskbarList->HrInit()))
-    {
-        MessageBox(hWnd, TEXT("Failed to initialize Taskbar interface"),
-                   TEXT("Error"), MB_ICONERROR);
-        return;
-    }
-
-    // create Taskbar Thumbbutton image
-    HICON hIcon = LoadIcon(GetModuleHandle(NULL), MAKEINTRESOURCE(IDI_ICON2));
-
-    // Define the Taskbar button
-    THUMBBUTTON thumbButton = {};
-    thumbButton.dwMask = THB_ICON | THB_TOOLTIP | THB_FLAGS;
-    thumbButton.iId = SUBMENU_GRAVITY;
-    thumbButton.hIcon = hIcon;
-    for (int i = 0; i < 128; i++)
-    {
-        thumbButton.szTip[i] = strAppNameBuffer[i];
-    }
-    thumbButton.dwFlags = THBF_ENABLED;
-
-    // Add the button to the taskbar thumbnail toolbar
-    hr = pTaskbarList->ThumbBarAddButtons(hWnd, 1, &thumbButton);
-    if (FAILED(hr))
-    {
-        MessageBox(hWnd, TEXT("Failed to add Taskbar button"), TEXT("Error"),
-                   MB_ICONERROR);
-    }
+    AddGravityThumbnailButton(hWnd, hInstance);
 
     // Display the window we just created
     ShowWindow(hWnd, SW_SHOWDEFAULT);
-    // Draw the window contents for the first time
-
-    m_HDC = GetDC(hWnd);
-
-    RECT r;
-    GetClipBox(GetDC(NULL), &r);
-
     RECT desktop;
-    // Get a handle to the desktop window
-    const HWND hDesktop = GetDesktopWindow();
-    // Get the size of screen to the variable desktop
-    GetWindowRect(hDesktop, &desktop);
-    // The top left corner will have coordinates (0,0)
-    // and the bottom right corner will have coordinates
-    // (horizontal, vertical)
-    // horizontal = desktop.right;
-    // vertical = desktop.bottom;
-
-    m_Width = desktop.right;   // r.right - r.left;
-    m_Height = desktop.bottom; // r.bottom - r.top;
-
-    m_ausZBuffer = new unsigned int[m_Width * m_Height];
+    GetWindowRect(GetDesktopWindow(), &desktop);
+    m_Width = desktop.right;
+    m_Height = desktop.bottom;
+    m_depthBuffer.resize(static_cast<size_t>(m_Width) * m_Height);
 
     if (!ImageCreate(&m_Image, m_Width, m_Height))
     {
         MessageBoxW(NULL, L"Failed CreateCompatibleBitmap", L"Error", MB_OK);
-        return;
+        return false;
     }
 
     RenderFrame();
@@ -701,127 +587,91 @@ void Renderer::InitRenderer(HINSTANCE hInstance)
     m_tnd.uCallbackMessage = WM_TRAY_MESSAGE;
     m_tnd.dwState = NIS_SHAREDICON;
     m_tnd.uVersion = NOTIFYICON_VERSION_4;
-    for (int i = 0; i < 128; i++)
-    {
-        m_tnd.szTip[i] = strAppNameBuffer[i];
-    }
+    lstrcpyn(m_tnd.szTip, TEXT("Blokaroka"), ARRAYSIZE(m_tnd.szTip));
     m_tnd.hIcon = wc.hIconSm;
 
     Shell_NotifyIcon(NIM_ADD, &m_tnd);
+    return true;
 }
 
-void Renderer::SetPixel(int x, int y, COLORREF color, unsigned int depth,
-                        float fAlpha /*= 1.0f*/, float fSourceBlend)
+// Windows composites a layered bitmap using premultiplied BGRA pixels.
+// Encode a flat color once for a whole line or rectangle.
+struct BgraPixel
 {
-    if (x >= m_Image.width - 10 || x <= 10 || y >= m_Image.height || y <= 10)
-    {
+    BYTE blue, green, red, alpha;
+};
+
+static BgraPixel MakePixel(COLORREF color, float alpha)
+{
+    return {static_cast<BYTE>(GetBValue(color) * alpha),
+            static_cast<BYTE>(GetGValue(color) * alpha),
+            static_cast<BYTE>(GetRValue(color) * alpha),
+            static_cast<BYTE>(255 * alpha)};
+}
+
+// The original desktop overlay leaves a narrow margin on the sides and top.
+constexpr int edgeMargin = 10;
+
+void Renderer::SetPixel(int x, int y, COLORREF color, unsigned int depth,
+                        float alpha)
+{
+    if (x <= edgeMargin || x >= m_Width - edgeMargin || y <= edgeMargin ||
+        y >= m_Height)
         return;
-    }
 
-    if (m_ausZBuffer[y * m_Width + x] > depth)
-    {
+    unsigned int &pixelDepth = m_depthBuffer[y * m_Width + x];
+    if (pixelDepth > depth)
         return;
-    }
 
-    BYTE *pPixel = NULL;
-
-    // if(fAlpha == 1.0f)
-    {
-        m_ausZBuffer[y * m_Width + x] = depth;
-        if (m_Image.width * 4 == m_Image.pitch)
-        {
-            /* This is a special case. When the image width is already a
-             * multiple of 4 the image does not require any padding bytes at the
-             * end of each scan line. Consequently we do not need to address
-             * each scan line separately. This is much faster than the below
-             * case where the image width is not a multiple of 4.
-             */
-
-            int i = 0;
-            int totalBytes = m_Image.width * m_Image.height * 4;
-
-            pPixel = &m_Image.pPixels[x * 4 + y * m_Image.width * 4];
-            pPixel[0] = (BYTE)(GetBValue(color) *
-                               fAlpha); // * (BYTE)((float)pPixel[3] / 255.0f);
-            pPixel[1] = (BYTE)(GetGValue(color) * fAlpha);
-            pPixel[2] = (BYTE)(GetRValue(color) * fAlpha);
-            pPixel[3] = (BYTE)(255 * fAlpha);
-        }
-        else
-        {
-            /* Width of the image is not a multiple of 4. So padding bytes have
-             * been included in the DIB's pixel data. Need to address each scan
-             * line separately. This is much slower than the above case where
-             * the width of the image is already a multiple of 4.
-             */
-
-            pPixel = &m_Image.pPixels[(y * m_Image.pitch) + (x * 4)];
-            pPixel[0] = (BYTE)(GetBValue(color) *
-                               fAlpha); // * (BYTE)((float)pPixel[3] / 255.0f);
-            pPixel[1] = (BYTE)(GetGValue(color) * fAlpha);
-            pPixel[2] = (BYTE)(GetRValue(color) * fAlpha);
-            pPixel[3] = (BYTE)(255 * fAlpha);
-        }
-    }
+    pixelDepth = depth;
+    const BgraPixel pixel = MakePixel(color, alpha);
+    std::memcpy(m_Image.pPixels + y * m_Image.pitch + x * 4, &pixel,
+                sizeof(pixel));
 }
 
 void Renderer::Rectangle(int left, int top, int right, int bottom,
-                         COLORREF color, unsigned int depth,
-                         float fAlpha /*= 1.0f*/)
+                         COLORREF color, unsigned int depth, float alpha)
 {
     if (left > right)
-    {
-        int temp = left;
-        left = right;
-        right = temp;
-    }
-
+        std::swap(left, right);
     if (top > bottom)
-    {
-        int temp = top;
-        top = bottom;
-        bottom = temp;
-    }
+        std::swap(top, bottom);
 
-    for (int x = left; x <= right; x++)
+    left = (std::max)(left, edgeMargin + 1);
+    right = (std::min)(right, m_Width - edgeMargin - 1);
+    top = (std::max)(top, edgeMargin + 1);
+    bottom = (std::min)(bottom, m_Height - 1);
+    if (left > right || top > bottom)
+        return;
+
+    const BgraPixel pixel = MakePixel(color, alpha);
+    for (int y = top; y <= bottom; ++y)
     {
-        for (int y = top; y <= bottom; y++)
+        // Pitch is the byte distance between image rows. The depth buffer
+        // holds one integer per pixel, so its row length is measured in pixels.
+        BYTE *row = m_Image.pPixels + y * m_Image.pitch;
+        unsigned int *depthRow = m_depthBuffer.data() + y * m_Width;
+        for (int x = left; x <= right; ++x)
         {
-            SetPixel(x, y, color, depth, fAlpha);
+            if (depth >= depthRow[x])
+            {
+                depthRow[x] = depth;
+                std::memcpy(row + x * 4, &pixel, sizeof(pixel));
+            }
         }
     }
 }
 
 void Renderer::HorizontalLine(int left, int right, int y, COLORREF color,
-                              unsigned int depth, float fAlpha /*= 1.0f*/)
+                              unsigned int depth, float alpha)
 {
-    if (left > right)
-    {
-        int temp = left;
-        left = right;
-        right = temp;
-    }
-
-    for (int x = left; x <= right; x++)
-    {
-        SetPixel(x, y, color, depth, fAlpha);
-    }
+    Rectangle(left, y, right, y, color, depth, alpha);
 }
 
 void Renderer::VerticalLine(int top, int bottom, int x, COLORREF color,
-                            unsigned int depth, float fAlpha /*= 1.0f*/)
+                            unsigned int depth, float alpha)
 {
-    if (top > bottom)
-    {
-        int temp = top;
-        top = bottom;
-        bottom = temp;
-    }
-
-    for (int y = top; y <= bottom; y++)
-    {
-        SetPixel(x, y, color, depth, fAlpha);
-    }
+    Rectangle(x, top, x, bottom, color, depth, alpha);
 }
 
 void Renderer::Line(Renderer::Pixel start, Renderer::Pixel end, COLORREF color,
@@ -938,6 +788,7 @@ void Renderer::circlePoints(int cx, int cy, int x, int y, COLORREF color,
 void Renderer::Shutdown()
 {
     Shell_NotifyIcon(NIM_DELETE, &m_tnd);
+    ImageDestroy(&m_Image);
 }
 
 void Renderer::ShowInfoMessage(const char *format, ...)
