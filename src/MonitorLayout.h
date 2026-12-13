@@ -105,6 +105,21 @@ struct WallSegment
     int to;
 };
 
+// Dimensions of the rectangular brick face in physical pixels. The original
+// artwork was designed for the Windows reference scale of 96 DPI.
+struct BrickSize
+{
+    static constexpr int baseWidth = 15;
+    static constexpr int baseHeight = 18;
+    int width = baseWidth;
+    int height = baseHeight;
+
+    bool operator==(BrickSize other) const
+    {
+        return width == other.width && height == other.height;
+    }
+};
+
 class MonitorLayout
 {
   public:
@@ -152,6 +167,9 @@ class MonitorLayout
     /* Monitor bounds shifted into virtual coordinates. */
     MonitorRect VirtualRect(int index) const;
     MonitorRect PrimaryVirtualRect() const;
+    BrickSize BrickSizeAt(LayoutPoint point, BrickSize fallback = {}) const;
+    bool ContainsWorkArea(MonitorRect rect) const;
+    LayoutPoint FitConstruction(const std::vector<MonitorRect> &faces) const;
     LayoutPoint NearestPlacement(LayoutPoint at, int width, int height) const;
 
     /* Outside boundary of the monitor union, as wall segments. */

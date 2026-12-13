@@ -54,16 +54,13 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     {
         // Gamestate was not found or it could not be read correctly, generate a
         // new randomized gamestate.
-        GAMESTATE.GenerateRandomBloks();
+        GAMESTATE.GenerateRandomBloks(RENDER.GetLayout());
     }
 
     QueryPerformanceCounter(&g_liLastFrame);
 
     RENDER.m_bNeedsPop = true; // set to true to pop the bloks
 
-    // Input can join or split a construction. GameState then creates any
-    // missing bodies and copies the last simulated positions to the bricks.
-    // Box2D advances one step while the renderer draws that snapshot.
     while (g_bIsAppAlive)
     {
         if (RENDER.m_bNeedsPop)
@@ -77,9 +74,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         RENDER.HandleWindows();
         if (!g_bIsAppAlive)
             break;
-        GAMESTATE.Update();
-        PHYSICS.UpdateMouse();
-        PHYSICS.Update();
+        GAMESTATE.Update(RENDER.GetLayout());
         RENDER.RenderFrame();
         RENDER.PresentFrame();
 
@@ -121,8 +116,7 @@ static void DrawPopFrame(int width)
 {
     for (Blok *brick : GAMESTATE.m_vpoBloks)
     {
-        brick->SetWidth(width);
-        brick->SetHeight(width + BLOK_HEIGHT - BLOK_WIDTH);
+        brick->SetPopWidth(width);
     }
 
     gUpdateTime();
@@ -136,15 +130,15 @@ static void DrawPopFrame(int width)
 
 void gPopBloks()
 {
-    constexpr int largestWidth = BLOK_WIDTH + 5;
+    constexpr int largestWidth = BrickSize::baseWidth + 5;
     DrawPopFrame(1);
     for (int width = 2; width <= largestWidth && g_bIsAppAlive; ++width)
     {
         DrawPopFrame(width);
         Sleep(1);
     }
-    for (int width = largestWidth - 1; width >= BLOK_WIDTH && g_bIsAppAlive;
-         --width)
+    for (int width = largestWidth - 1;
+         width >= BrickSize::baseWidth && g_bIsAppAlive; --width)
     {
         DrawPopFrame(width);
         Sleep(1);

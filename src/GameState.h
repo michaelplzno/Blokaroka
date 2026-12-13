@@ -17,13 +17,6 @@
 #include <map>
 #include <string>
 
-// Size of Bloks in pixels.
-#define BLOK_WIDTH 15
-#define BLOK_HEIGHT 18
-
-// Gap at which Bloks can find another block to mate with.
-#define BLOK_MATE_LENGTH 15
-
 // Basic Primary Color Scheme.
 #define COLOR_WHITE RGB(242, 243, 242)
 #define COLOR_RED RGB(196, 40, 27)
@@ -62,10 +55,10 @@ class GameState
         GS_Drag_Splitting // The newly separated piece can be pulled away.
     };
 
-    void GenerateRandomBloks(); // Generate a random gamestate at the beginning
+    void GenerateRandomBloks(const MonitorLayout &layout); // Generate a random gamestate at the beginning
                                 // of a run or on reset.
-    void Update();       // Call this every frame to update brick positions from
-                         // physics engine.
+    // Advance the simulation and copy its new positions into this frame.
+    void Update(const MonitorLayout &layout);
     void Draw();         // Draw the current gamestate to the screen.
     void ClearBloks();   // Delete the entire list of Bloks and destroy their
                          // physics entities.
@@ -109,17 +102,40 @@ class GameState
         m_bMateUp = bUp;
     }
 
-    void ResetPhysics();
     void CancelDrag();
     void AdjustToDisplays(const MonitorLayout &layout, int dx, int dy,
                           int heightChange);
 
     Blok *MateSearch(Blok *poBlok);
+    LayoutPoint SnapCell(const Blok &brick, bool moving) const;
+    bool SnapCellsAreFree(const MonitorLayout &layout) const;
+    bool PendingSnapFits(const MonitorLayout &layout) const;
+    bool AutoSnapEnabled() const
+    {
+        return m_autoSnap;
+    }
+    void SetAutoSnap(bool enabled)
+    {
+        m_autoSnap = enabled;
+    }
 
     std::vector<Blok *> m_vpoBloks; // List of all Bloks in the game.
 
   private:
+    void CreateConstructionBody(Blok *anchor, const MonitorLayout &layout);
     void PrepareDrawOrder();
+    void SnapContacts(const MonitorLayout &layout);
+    void TryContactSnap(Blok *upper, Blok *lower, const MonitorLayout &layout);
+    bool m_autoSnap = true;
+    std::vector<b2ContactData> m_contacts;
+    struct SnapPair
+    {
+        Blok *upper;
+        Blok *lower;
+        b2BodyId upperBody;
+        b2BodyId lowerBody;
+    };
+    std::vector<SnapPair> m_snapPairs;
 
     // Scratch space reused between frames as bricks are joined and split.
     std::vector<size_t> m_groupWriteOffsets;

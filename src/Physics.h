@@ -20,7 +20,7 @@ class Physics
 {
   public:
     Physics()
-        : m_worldId(), m_mouseJoint(), m_debugDraw(), m_groundBody(),
+        : m_worldId(), m_debugDraw(),
           m_mouseTarget(), m_gravity(), m_bDebugRenderOn(false)
     {
         m_callbackBody = b2BodyId();
@@ -40,7 +40,7 @@ class Physics
     Blok *OnMouseDown(b2Vec2 p);
     void OnMouseMove(b2Vec2 p);
     void OnMouseUp();
-    void UpdateMouse();
+    void ResizeMouseAnchor(b2BodyId body, BrickSize oldSize, BrickSize newSize);
 
     void ChangeGravity(float yG);
     void ToggleGravity();
@@ -70,11 +70,13 @@ class Physics
     static bool MouseTestCallback(b2ShapeId shape, void *context);
 
   private:
+    float MoveHeldBody(float seconds);
     b2WorldId m_worldId;
     b2BodyId m_wallBody{};
-    b2JointId m_mouseJoint;
+    b2BodyId m_heldBody{};
+    b2Vec2 m_localGrip{};
+    std::vector<b2ContactData> m_dragContacts;
     b2DebugDraw m_debugDraw;
-    b2BodyId m_groundBody;
     b2Vec2 m_mouseTarget;
     b2Vec2 m_gravity;
 

@@ -31,8 +31,6 @@
 #undef _WIN32_WINNT
 #define _WIN32_WINNT 0x0A00
 
-#define WM_TRAY_MESSAGE (WM_USER + 1)
-
 #include <Shlobj.h>
 #include <windows.h>
 #include <windowsx.h>
@@ -57,6 +55,7 @@
 #define MENU_DEBUG_DRAW_ON 1011
 #define MENU_DEBUG_DRAW_OFF 1012
 #define SUBMENU_DEBUG_DRAW 1013
+#define MENU_AUTO_SNAP 1014
 
 // -- COMMAND LINE ARGUMENTS -------------------------------------------- //
 class Config

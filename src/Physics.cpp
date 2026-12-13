@@ -1,5 +1,12 @@
 #include "Physics.h"
 
+namespace
+{
+// Box2D applies damping per second. In zero gravity, a drifting brick
+// loses about half its speed each second and eventually goes to sleep.
+constexpr float driftDamping = 0.65f;
+} // namespace
+
 Physics PHYSICS;
 b2BodyId Physics::m_callbackBody;
 
@@ -82,6 +89,10 @@ void Physics::Init()
     b2Vec2 gravity = {0.0f, 0.0f};
     b2WorldDef worldDef = b2DefaultWorldDef();
     worldDef.gravity = gravity;
+    worldDef.contactHertz = 55.0f;
+    worldDef.contactDampingRatio = 1.0f;
+    // At about 16 pixels/second a gentle contact can settle on the taskbar.
+    worldDef.restitutionThreshold = 0.25f;
 
     m_worldId = b2CreateWorld(&worldDef);
     b2World_EnableSleeping(m_worldId, true);
@@ -94,14 +105,6 @@ void Physics::Init()
     m_debugDraw.DrawPolygon = DrawPolygon;
     m_debugDraw.DrawSolidPolygon = DrawSolidPolygon;
     m_debugDraw.DrawSegment = DrawSegment;
-
-    // Ground body the mouse joint is anchored to. It has no shape; the
-    // visible boundary walls are built by RebuildWalls() below.
-    {
-        b2BodyDef bd = b2DefaultBodyDef();
-        bd.type = b2_staticBody;
-        m_groundBody = b2CreateBody(m_worldId, &bd);
-    }
 
     RebuildWalls(RENDER.GetLayout());
 }
@@ -122,6 +125,7 @@ void Physics::RebuildWalls(const MonitorLayout &layout)
     m_wallBody = b2CreateBody(m_worldId, &bodyDef);
     b2ShapeDef shapeDef = b2DefaultShapeDef();
     shapeDef.friction = 0.3f;
+    shapeDef.restitution = 0.4f; // Return 40% of the speed towards the wall.
 
     // Desktop Y grows down, while Box2D Y grows up.
     auto physicsPoint = [&layout](int x, int y) -> b2Vec2 {
@@ -156,7 +160,20 @@ void Physics::Update()
     {
         cappedT = 1.0f / 30.0f;
     }
+    if (m_heldBody.index1 == 0 || cappedT <= 0)
+    {
+        b2World_Step(m_worldId, cappedT, 4);
+        return;
+    }
+    float speed = MoveHeldBody(cappedT);
+    float limit = b2World_GetMaximumLinearSpeed(m_worldId);
+    // One pointer event can cross a 4K screen. Allow that displacement
+    // through the continuous solver for this step, then restore the limit.
+    if (speed > limit)
+        b2World_SetMaximumLinearSpeed(m_worldId, speed);
     b2World_Step(m_worldId, cappedT, 4);
+    if (speed > limit)
+        b2World_SetMaximumLinearSpeed(m_worldId, limit);
 }
 
 void Physics::Draw()
@@ -175,6 +192,7 @@ b2BodyId Physics::GenerateBody()
     b2BodyDef bd = b2DefaultBodyDef();
     bd.type = b2_dynamicBody;
     bd.fixedRotation = true;
+    bd.linearDamping = IsGravityOn() ? 0.0f : driftDamping;
     // bd.position.Set(blok->GetX() * PIXELS_TO_PHYSICS, (RENDER.GetHeight() -
     // blok->GetY()) * PIXELS_TO_PHYSICS);
 
@@ -185,6 +203,8 @@ b2BodyId Physics::GenerateBody()
 
 void Physics::DestroyBody(b2BodyId body)
 {
+    if (B2_ID_EQUALS(body, m_heldBody))
+        OnMouseUp();
     b2DestroyBody(body);
 }
 
@@ -196,7 +216,7 @@ bool Physics::MouseTestCallback(b2ShapeId shape, void *context)
 
 Blok *Physics::OnMouseDown(b2Vec2 p)
 {
-    if (m_mouseJoint.index1 != 0)
+    if (m_heldBody.index1 != 0)
     {
         return NULL;
     }
@@ -213,34 +233,68 @@ Blok *Physics::OnMouseDown(b2Vec2 p)
     if (m_callbackBody.index1 != 0 && b2Body_GetUserData(m_callbackBody))
     {
 
-        b2MouseJointDef md = b2DefaultMouseJointDef();
-        md.bodyIdA = m_groundBody;
-        md.bodyIdB = m_callbackBody;
-        md.target = p;
-        md.maxForce = 1000.0f * b2Body_GetMass(m_callbackBody);
-        md.dampingRatio = 0.7f;
-        md.hertz = 5.0f;
-        m_mouseJoint = b2CreateMouseJoint(m_worldId, &md);
-        b2Joint_SetCollideConnected(m_mouseJoint, true);
-        b2Body_SetAwake(m_callbackBody, true);
-
-        Blok *blok = (Blok *)b2Body_GetUserData(m_callbackBody);
+        Blok *blok = static_cast<Blok *>(b2Body_GetUserData(m_callbackBody));
         blok->SetStatic(false);
-
+        m_heldBody = m_callbackBody;
+        m_localGrip = b2Body_GetLocalPoint(m_heldBody, p);
+        m_mouseTarget = p;
+        b2Body_SetBullet(m_heldBody, true);
+        b2Body_SetGravityScale(m_heldBody, 0);
+        b2Body_SetLinearDamping(m_heldBody, 0);
+        b2Body_SetAwake(m_heldBody, true);
         return blok;
     }
 
     return NULL;
 }
 
-void Physics::UpdateMouse()
+float Physics::MoveHeldBody(float seconds)
 {
-    if (m_mouseJoint.index1 != 0)
+    // Aim to cover exactly the remaining distance in this step. Replacing
+    // the previous velocity removes sideways momentum as soon as the mouse
+    // turns. Box2D still sweeps the dynamic body and solves its collisions.
+    b2Vec2 grip = b2Body_GetWorldPoint(m_heldBody, m_localGrip);
+    b2Vec2 velocity = (1.0f / seconds) * (m_mouseTarget - grip);
+
+    // A cursor can be far behind a wall or a pinned pile. Let the player
+    // push loose bricks, but limit the speed into an existing contact so a
+    // stationary cursor cannot keep pumping energy into an obstruction.
+    const int capacity = b2Body_GetContactCapacity(m_heldBody);
+    m_dragContacts.resize(capacity);
+    int count =
+        capacity
+            ? b2Body_GetContactData(m_heldBody, m_dragContacts.data(), capacity)
+            : 0;
+    for (int i = 0; i < count; ++i)
     {
-        b2Vec2 target = m_mouseTarget;
-        b2MouseJoint_SetTarget(m_mouseJoint, target);
+        const auto &contact = m_dragContacts[i];
+        b2BodyId other = b2Shape_GetBody(contact.shapeIdB);
+        b2Vec2 normal = contact.manifold.normal;
+        if (B2_ID_EQUALS(other, m_heldBody))
+        {
+            other = b2Shape_GetBody(contact.shapeIdA);
+            normal = -1.0f * normal;
+        }
+        float pushSpeed = b2Body_GetType(other) == b2_dynamicBody ? 2.0f : 0.0f;
+        float approach =
+            b2Dot(velocity - b2Body_GetLinearVelocity(other), normal);
+        if (approach > pushSpeed)
+            velocity = velocity - (approach - pushSpeed) * normal;
     }
+    b2Body_SetLinearVelocity(m_heldBody, velocity);
+    return b2Length(velocity);
 }
+
+void Physics::ResizeMouseAnchor(b2BodyId body, BrickSize oldSize,
+                                BrickSize newSize)
+{
+    if (!B2_ID_EQUALS(body, m_heldBody))
+        return;
+    // Keep holding the same point on the same brick when the row resizes.
+    m_localGrip.x *= float(newSize.width) / oldSize.width;
+    m_localGrip.y *= float(newSize.height) / oldSize.height;
+}
+
 void Physics::OnMouseMove(b2Vec2 p)
 {
     m_mouseTarget = p;
@@ -248,10 +302,13 @@ void Physics::OnMouseMove(b2Vec2 p)
 
 void Physics::OnMouseUp()
 {
-    if (m_mouseJoint.index1 != 0)
+    if (m_heldBody.index1 != 0)
     {
-        b2DestroyJoint(m_mouseJoint);
-        m_mouseJoint.index1 = 0;
+        b2Body_SetBullet(m_heldBody, false);
+        b2Body_SetGravityScale(m_heldBody, 1);
+        b2Body_SetLinearDamping(m_heldBody,
+                                IsGravityOn() ? 0.0f : driftDamping);
+        m_heldBody = {};
     }
 }
 
@@ -259,20 +316,14 @@ void Physics::ChangeGravity(float y_G)
 {
     m_gravity = {0.00f, y_G};
     b2World_SetGravity(m_worldId, m_gravity);
-    GAMESTATE.ResetPhysics();
+    for (Blok *brick : GAMESTATE.m_vpoBloks)
+        if (!B2_ID_EQUALS(brick->Body(), m_heldBody))
+            brick->SetConstructionDamping(IsGravityOn() ? 0.0f : driftDamping);
 }
 
 void Physics::ToggleGravity()
 {
-    if (m_gravity.y == 0.0f)
-    {
-        m_gravity.y = -10.0f;
-    }
-    else
-    {
-        m_gravity.y = 0.0f;
-    }
-    b2World_SetGravity(m_worldId, m_gravity);
+    ChangeGravity(IsGravityOn() ? 0.0f : -10.0f);
 }
 
 bool Physics::IsGravityOn()

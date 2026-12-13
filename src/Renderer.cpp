@@ -78,8 +78,9 @@ Renderer::Pixel::Pixel(b2Vec2 physicsPoint)
 
 void Renderer::Pixel::SetFromPhysics(b2Vec2 physicsPoint)
 {
-    m_iX = (int)(physicsPoint.x * PHYSICS_TO_PIXELS);
-    m_iY = RENDER.GetHeight() - (int)(physicsPoint.y * PHYSICS_TO_PIXELS);
+    m_iX = static_cast<int>(std::lround(physicsPoint.x * PHYSICS_TO_PIXELS));
+    m_iY = RENDER.GetHeight() -
+           static_cast<int>(std::lround(physicsPoint.y * PHYSICS_TO_PIXELS));
 }
 
 // Windows hit-tests the alpha channel of each layered window. A visible brick
@@ -142,6 +143,9 @@ static void HandleBrickMouse(HWND window, UINT message, LPARAM position)
     RENDER.m_iLastMouseY = at.y;
 }
 
+// While the menu or one of its dialogs is open, Escape belongs to Windows.
+static bool controlsOpen = false;
+
 LRESULT CALLBACK KeyHookWndProc(int nCode, WPARAM wParam, LPARAM lParam)
 { // WH_MOUSE hook procedure
 
@@ -153,7 +157,7 @@ LRESULT CALLBACK KeyHookWndProc(int nCode, WPARAM wParam, LPARAM lParam)
         switch (wParam)
         {
         case WM_KEYDOWN: {
-            if (hook.vkCode == VK_ESCAPE)
+            if (hook.vkCode == VK_ESCAPE && !controlsOpen)
             {
                 PostQuitMessage(0);
                 g_bIsAppAlive = false;
@@ -169,7 +173,7 @@ LRESULT CALLBACK KeyHookWndProc(int nCode, WPARAM wParam, LPARAM lParam)
 }
 
 // The thumbnail button is optional. Explorer may be unavailable, for example
-// when the desktop session is starting. The tray menu still handles gravity.
+// when the desktop session is starting. The full menu also offers gravity.
 static void AddGravityThumbnailButton(HWND window, HINSTANCE instance)
 {
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))
@@ -186,13 +190,246 @@ static void AddGravityThumbnailButton(HWND window, HINSTANCE instance)
             button.dwMask = THB_ICON | THB_TOOLTIP | THB_FLAGS;
             button.iId = SUBMENU_GRAVITY;
             button.hIcon = LoadIcon(instance, MAKEINTRESOURCE(IDI_ICON2));
-            wcscpy_s(button.szTip, L"Blokaroka");
+            wcscpy_s(button.szTip, L"Toggle gravity");
             button.dwFlags = THBF_ENABLED;
             taskbar->ThumbBarAddButtons(window, 1, &button);
         }
         taskbar->Release();
     }
     CoUninitialize();
+}
+
+static UINT ShowControlsMenu(HWND window)
+{
+    HMENU menu = CreatePopupMenu();
+    if (!menu)
+        return 0;
+
+    AppendMenuW(menu, MF_STRING, MENU_BASIC,
+                L"Basic Colors");
+    AppendMenuW(menu, MF_STRING, MENU_AMETHYST,
+                L"Amethyst");
+    AppendMenuW(menu, MF_STRING, MENU_TOPAZ, L"Topaz");
+    AppendMenuW(menu, MF_STRING, MENU_PERIDOT,
+                L"Peridot");
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(
+        menu,
+        MF_STRING |
+            (GAMESTATE.AutoSnapEnabled() ? MF_CHECKED : MF_UNCHECKED),
+        MENU_AUTO_SNAP, L"Auto-snap on impact or when stacked");
+    if (PHYSICS.IsGravityOn())
+        AppendMenuW(menu, MF_STRING, MENU_G_OFF,
+                    L"Turn Gravity OFF");
+    else
+        AppendMenuW(menu, MF_STRING, MENU_G_ON,
+                    L"Turn Gravity ON");
+    if (PHYSICS.IsDebugRenderOn())
+        AppendMenuW(menu, MF_STRING, MENU_DEBUG_DRAW_OFF,
+                    L"Turn Debug Draw OFF");
+    else
+        AppendMenuW(menu, MF_STRING, MENU_DEBUG_DRAW_ON,
+                    L"Turn Debug Draw ON");
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING, MENU_RESET, L"Reset");
+    AppendMenuW(menu, MF_STRING, MENU_SAVE, L"Save");
+    AppendMenuW(menu, MF_STRING, MENU_LOAD, L"Load");
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(menu, MF_STRING, MENU_EXIT, L"Exit");
+
+    POINT point{};
+    GetCursorPos(&point);
+    UINT command = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_WORKAREA,
+                                    point.x, point.y, window, nullptr);
+    DestroyMenu(menu);
+    return command;
+}
+
+static void HandleMenuCommand(HWND owner, WPARAM wParam)
+{
+    if (wParam == MENU_EXIT)
+    {
+        g_bIsAppAlive = false;
+    }
+    else if (wParam == MENU_RESET)
+    {
+        int answer =
+            MessageBoxW(owner,
+                        L"Are you sure you want to reset your bloks? This "
+                        L"cannot be undone.",
+                        L"Reset Your Bloks?", MB_YESNO | MB_ICONQUESTION);
+        if (answer == IDYES)
+        {
+            GAMESTATE.ClearBloks();
+            GAMESTATE.GenerateRandomBloks(RENDER.GetLayout());
+            RENDER.m_bNeedsPop = true;
+        }
+    }
+    else if (wParam == MENU_SAVE)
+    {
+        OPENFILENAMEW ofn;       // common dialog box structure
+        wchar_t szFile[260];     // buffer for file name
+
+
+        // Initialize OPENFILENAME
+        ZeroMemory(&ofn, sizeof(ofn));
+        ofn.lStructSize = sizeof(ofn);
+        ofn.hwndOwner = owner;
+        ofn.lpstrFile = szFile;
+        // Set lpstrFile[0] to '\0' so that GetOpenFileName does not
+        // use the contents of szFile to initialize itself.
+        ofn.lpstrFile[0] = '\0';
+        ofn.nMaxFile = sizeof(szFile);
+        ofn.lpstrFilter = L".blok";
+        ofn.lpstrDefExt = L"blok";
+        ofn.nFilterIndex = 0;
+        ofn.lpstrFileTitle = NULL;
+        ofn.nMaxFileTitle = 0;
+        ofn.lpstrInitialDir = NULL;
+        ofn.Flags = OFN_PATHMUSTEXIST;
+
+        // Display the Open dialog box.
+
+        if (GetSaveFileNameW(&ofn) == TRUE)
+        {
+
+            int answer = IDYES;
+
+            WIN32_FIND_DATAW FindFileData;
+            HANDLE handle = FindFirstFileW(szFile, &FindFileData);
+
+            if (handle != INVALID_HANDLE_VALUE)
+            {
+                MessageBoxW(owner,
+                            L"This file already exists, are you sure you "
+                            L"want to overwrite it?",
+                            L"Overwrite Save File?",
+                            MB_YESNO | MB_ICONQUESTION);
+            }
+
+            if (answer == IDYES)
+            {
+                std::wstringstream wss;
+                wss << szFile;
+                GAMESTATE.DumpGamestate(wss.str());
+            }
+        }
+    }
+    else if (wParam == MENU_LOAD)
+    {
+        OPENFILENAMEW ofn;       // common dialog box structure
+        wchar_t szFile[260];     // buffer for file name
+
+
+        // Initialize OPENFILENAME
+        ZeroMemory(&ofn, sizeof(ofn));
+        ofn.lStructSize = sizeof(ofn);
+        ofn.hwndOwner = owner;
+        ofn.lpstrFile = szFile;
+        // Set lpstrFile[0] to '\0' so that GetOpenFileName does not
+        // use the contents of szFile to initialize itself.
+        ofn.lpstrFile[0] = '\0';
+        ofn.nMaxFile = sizeof(szFile);
+        ofn.lpstrFilter = L"Blok\0*.blok\0Text\0*.TXT\0All\0*.*";
+        ofn.lpstrDefExt = L"blok";
+        ofn.nFilterIndex = 1;
+        ofn.lpstrFileTitle = NULL;
+        ofn.nMaxFileTitle = 0;
+        ofn.lpstrInitialDir = NULL;
+        ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
+
+        // Display the Open dialog box.
+
+        if (GetOpenFileNameW(&ofn) == TRUE)
+        {
+            std::wstringstream wss;
+            wss << szFile;
+            GAMESTATE.ClearBloks();
+            GAMESTATE.ReadGamestate(wss.str(), RENDER.GetLayout());
+
+            RENDER.RenderFrame();
+            RENDER.PresentFrame();
+        }
+    }
+    else if (wParam == MENU_BASIC || wParam == MENU_AMETHYST ||
+             wParam == MENU_TOPAZ || wParam == MENU_PERIDOT)
+    {
+        GAMESTATE.SetColorsForMenu(wParam);
+    }
+    else if (wParam == MENU_AUTO_SNAP)
+    {
+        GAMESTATE.SetAutoSnap(!GAMESTATE.AutoSnapEnabled());
+    }
+    else if (wParam == MENU_G_ON)
+    {
+        PHYSICS.ChangeGravity(-10.0f);
+    }
+    else if (wParam == MENU_G_OFF)
+    {
+        PHYSICS.ChangeGravity(0.0f);
+    }
+    else if (wParam == MENU_DEBUG_DRAW_ON)
+    {
+        PHYSICS.ToggleDebugRender();
+    }
+    else if (wParam == MENU_DEBUG_DRAW_OFF)
+    {
+        PHYSICS.ToggleDebugRender();
+    }
+    else if (LOWORD(wParam) == SUBMENU_GRAVITY)
+    {
+        PHYSICS.ToggleGravity();
+    }
+    else
+    {
+        // This case should never be reached.
+        std::stringstream ss;
+        ss << "You pressed option:" << wParam;
+        std::string s = ss.str();
+        std::wstring ws(s.begin(), s.end());
+        MessageBoxW(NULL, ws.c_str(), L"Blockaroka Alert", MB_OK);
+    }
+}
+
+// Explorer restores this small window when the user selects the taskbar
+// button. The monitor overlays stay visible while the controls are minimized.
+static LRESULT CALLBACK ControlsProc(HWND window, UINT message, WPARAM wParam,
+                                     LPARAM lParam)
+{
+    static const UINT taskbarReady = RegisterWindowMessageW(L"TaskbarButtonCreated");
+    constexpr UINT openMenu = WM_APP + 1;
+    if (taskbarReady && message == taskbarReady)
+    {
+        AddGravityThumbnailButton(window, RENDER.m_hInstance);
+        return 0;
+    }
+
+    switch (message)
+    {
+    case WM_SIZE:
+        if (wParam == SIZE_RESTORED && IsWindowVisible(window))
+            PostMessageW(window, openMenu, 0, 0);
+        return 0;
+    case openMenu:
+        if (!IsIconic(window) && !controlsOpen)
+        {
+            controlsOpen = true;
+            UINT command = ShowControlsMenu(window);
+            if (command)
+                HandleMenuCommand(window, command);
+            ShowWindow(window, SW_MINIMIZE);
+            controlsOpen = false;
+        }
+        return 0;
+    case WM_COMMAND:
+        HandleMenuCommand(window, wParam);
+        return 0;
+    case WM_CLOSE:
+        g_bIsAppAlive = false;
+        return 0;
+    default:
+        return DefWindowProcW(window, message, wParam, lParam);
+    }
 }
 
 LRESULT CALLBACK WndProc(HWND hWnd, UINT uMessage, WPARAM wParam, LPARAM lParam)
@@ -215,202 +452,9 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMessage, WPARAM wParam, LPARAM lParam)
     case WM_SETTINGCHANGE:
         RENDER.RequestDisplayRefresh();
         return 0;
-    case WM_COMMAND: // User interacted with popup menu.
-    {
-        if (wParam == MENU_EXIT)
-        {
-            g_bIsAppAlive = false;
-        }
-        else if (wParam == MENU_RESET)
-        {
-            int answer =
-                MessageBoxW(0,
-                            L"Are you sure you want to reset your bloks? This "
-                            L"cannot be undone.",
-                            L"Reset Your Bloks?", MB_YESNO | MB_ICONQUESTION);
-            if (answer == IDYES)
-            {
-                GAMESTATE.ClearBloks();
-                GAMESTATE.GenerateRandomBloks();
-                RENDER.m_bNeedsPop = true;
-            }
-        }
-        else if (wParam == MENU_SAVE)
-        {
-            OPENFILENAMEW ofn;       // common dialog box structure
-            wchar_t szFile[260];     // buffer for file name
-            HWND hwnd = RENDER.hWnd; // owner window
-
-            // Initialize OPENFILENAME
-            ZeroMemory(&ofn, sizeof(ofn));
-            ofn.lStructSize = sizeof(ofn);
-            ofn.hwndOwner = hwnd;
-            ofn.lpstrFile = szFile;
-            // Set lpstrFile[0] to '\0' so that GetOpenFileName does not
-            // use the contents of szFile to initialize itself.
-            ofn.lpstrFile[0] = '\0';
-            ofn.nMaxFile = sizeof(szFile);
-            ofn.lpstrFilter = L".blok";
-            ofn.lpstrDefExt = L"blok";
-            ofn.nFilterIndex = 0;
-            ofn.lpstrFileTitle = NULL;
-            ofn.nMaxFileTitle = 0;
-            ofn.lpstrInitialDir = NULL;
-            ofn.Flags = OFN_PATHMUSTEXIST;
-
-            // Display the Open dialog box.
-
-            if (GetSaveFileNameW(&ofn) == TRUE)
-            {
-
-                int answer = IDYES;
-
-                WIN32_FIND_DATAW FindFileData;
-                HANDLE handle = FindFirstFileW(szFile, &FindFileData);
-
-                if (handle != INVALID_HANDLE_VALUE)
-                {
-                    MessageBoxW(0,
-                                L"This file already exists, are you sure you "
-                                L"want to overwrite it?",
-                                L"Overwrite Save File?",
-                                MB_YESNO | MB_ICONQUESTION);
-                }
-
-                if (answer == IDYES)
-                {
-                    std::wstringstream wss;
-                    wss << szFile;
-                    GAMESTATE.DumpGamestate(wss.str());
-                }
-            }
-        }
-        else if (wParam == MENU_LOAD)
-        {
-            OPENFILENAMEW ofn;       // common dialog box structure
-            wchar_t szFile[260];     // buffer for file name
-            HWND hwnd = RENDER.hWnd; // owner window
-
-            // Initialize OPENFILENAME
-            ZeroMemory(&ofn, sizeof(ofn));
-            ofn.lStructSize = sizeof(ofn);
-            ofn.hwndOwner = hwnd;
-            ofn.lpstrFile = szFile;
-            // Set lpstrFile[0] to '\0' so that GetOpenFileName does not
-            // use the contents of szFile to initialize itself.
-            ofn.lpstrFile[0] = '\0';
-            ofn.nMaxFile = sizeof(szFile);
-            ofn.lpstrFilter = L"Blok\0*.blok\0Text\0*.TXT\0All\0*.*";
-            ofn.lpstrDefExt = L"blok";
-            ofn.nFilterIndex = 1;
-            ofn.lpstrFileTitle = NULL;
-            ofn.nMaxFileTitle = 0;
-            ofn.lpstrInitialDir = NULL;
-            ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
-
-            // Display the Open dialog box.
-
-            if (GetOpenFileNameW(&ofn) == TRUE)
-            {
-                std::wstringstream wss;
-                wss << szFile;
-                GAMESTATE.ClearBloks();
-                GAMESTATE.ReadGamestate(wss.str(), RENDER.GetLayout());
-
-                RENDER.RenderFrame();
-                RENDER.PresentFrame();
-            }
-        }
-        else if (wParam == MENU_BASIC || wParam == MENU_AMETHYST ||
-                 wParam == MENU_TOPAZ || wParam == MENU_PERIDOT)
-        {
-            GAMESTATE.SetColorsForMenu(wParam);
-        }
-        else if (wParam == MENU_G_ON)
-        {
-            PHYSICS.ChangeGravity(-10.0f);
-        }
-        else if (wParam == MENU_G_OFF)
-        {
-            PHYSICS.ChangeGravity(0.0f);
-        }
-        else if (wParam == MENU_DEBUG_DRAW_ON)
-        {
-            PHYSICS.ToggleDebugRender();
-        }
-        else if (wParam == MENU_DEBUG_DRAW_OFF)
-        {
-            PHYSICS.ToggleDebugRender();
-        }
-        else if (LOWORD(wParam) == SUBMENU_GRAVITY)
-        {
-            PHYSICS.ToggleGravity();
-        }
-        else
-        {
-            // This case should never be reached.
-            std::stringstream ss;
-            ss << "You pressed option:" << wParam;
-            std::string s = ss.str();
-            std::wstring ws(s.begin(), s.end());
-            MessageBoxW(NULL, ws.c_str(), L"Blockaroka Alert", MB_OK);
-        }
-
-        return 0;
-    }
-
-    case WM_TRAY_MESSAGE: // User interacted with the tray icon.
-    {
-        if (LOWORD(lParam) == WM_LBUTTONUP ||
-            LOWORD(lParam) ==
-                WM_RBUTTONUP) // User left or right clicked the tray icon.
-        {
-            // Generate a popup menu to ask the user what to do.
-            RENDER.m_hPopupMenu = CreatePopupMenu();
-
-            AppendMenuW(RENDER.m_hPopupMenu, MF_STRING, MENU_BASIC,
-                        L"Basic Colors");
-            AppendMenuW(RENDER.m_hPopupMenu, MF_STRING, MENU_AMETHYST,
-                        L"Amethyst");
-            AppendMenuW(RENDER.m_hPopupMenu, MF_STRING, MENU_TOPAZ, L"Topaz");
-            AppendMenuW(RENDER.m_hPopupMenu, MF_STRING, MENU_PERIDOT,
-                        L"Peridot");
-            AppendMenuW(RENDER.m_hPopupMenu, MF_SEPARATOR, 0, NULL);
-            if (PHYSICS.IsGravityOn())
-                AppendMenuW(RENDER.m_hPopupMenu, MF_STRING, MENU_G_OFF,
-                            L"Turn Gravity OFF");
-            else
-                AppendMenuW(RENDER.m_hPopupMenu, MF_STRING, MENU_G_ON,
-                            L"Turn Gravity ON");
-            if (PHYSICS.IsDebugRenderOn())
-                AppendMenuW(RENDER.m_hPopupMenu, MF_STRING, MENU_DEBUG_DRAW_OFF,
-                            L"Turn Debug Draw OFF");
-            else
-                AppendMenuW(RENDER.m_hPopupMenu, MF_STRING, MENU_DEBUG_DRAW_ON,
-                            L"Turn Debug Draw ON");
-            AppendMenuW(RENDER.m_hPopupMenu, MF_SEPARATOR, 0, NULL);
-            AppendMenuW(RENDER.m_hPopupMenu, MF_STRING, MENU_RESET, L"Reset");
-            AppendMenuW(RENDER.m_hPopupMenu, MF_STRING, MENU_SAVE, L"Save");
-            AppendMenuW(RENDER.m_hPopupMenu, MF_STRING, MENU_LOAD, L"Load");
-            AppendMenuW(RENDER.m_hPopupMenu, MF_SEPARATOR, 0, NULL);
-            AppendMenuW(RENDER.m_hPopupMenu, MF_STRING, MENU_EXIT, L"Exit");
-
-            // Popup where the mouse is.
-            tagPOINT pt;
-            GetPhysicalCursorPos(&pt);
-
-            // Display the popup.
-            TrackPopupMenu(RENDER.m_hPopupMenu, TPM_LEFTALIGN | TPM_RIGHTBUTTON,
-                           pt.x, pt.y, 0, hWnd, NULL);
-
-            DestroyMenu(RENDER.m_hPopupMenu);
-        }
-        return 0;
-    }
-
     case WM_KEYDOWN: // User pressed a key.
     {
-        if (wParam == VK_ESCAPE) // Terminate program when ESC is pressed.
+        if (wParam == VK_ESCAPE && !controlsOpen)
         {
             g_bIsAppAlive = false;
             return 1;
@@ -512,7 +556,7 @@ bool Renderer::ConfigureDisplays()
         return true;
 
     // Prepare the replacement first so a failed allocation or window creation
-    // leaves the previous desktop usable. Keep the tray-owning HWND throughout.
+    // leaves the previous desktop usable. Keep the primary overlay HWND throughout.
     Image bitmap{};
     if (!ImageCreate(&bitmap, layout.VirtualWidth(), layout.VirtualHeight()))
         return false;
@@ -595,7 +639,7 @@ bool Renderer::InitRenderer(HINSTANCE hInstance)
 
     // A layered popup gives the desktop toy its transparent, borderless
     // surface. PresentFrame supplies its final size with the first bitmap.
-    hWnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_APPWINDOW,
+    hWnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
                            appName, appName, WS_POPUP | WS_VISIBLE, 0, 0, 1280,
                            1000, nullptr, nullptr, hInstance, nullptr);
     if (!hWnd)
@@ -612,19 +656,16 @@ bool Renderer::InitRenderer(HINSTANCE hInstance)
 
     if (!ConfigureDisplays())
         return false;
-    AddGravityThumbnailButton(hWnd, hInstance);
-
-    m_tnd.cbSize = sizeof(NOTIFYICONDATA);
-    m_tnd.hWnd = hWnd;
-    m_tnd.uID = 1;
-    m_tnd.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
-    m_tnd.uCallbackMessage = WM_TRAY_MESSAGE;
-    m_tnd.dwState = NIS_SHAREDICON;
-    m_tnd.uVersion = NOTIFYICON_VERSION_4;
-    lstrcpyn(m_tnd.szTip, TEXT("Blokaroka"), ARRAYSIZE(m_tnd.szTip));
-    m_tnd.hIcon = wc.hIconSm;
-
-    Shell_NotifyIcon(NIM_ADD, &m_tnd);
+    wc.lpszClassName = L"BlokarokaControls";
+    wc.lpfnWndProc = ControlsProc;
+    if (!RegisterClassExW(&wc))
+        return false;
+    m_controls = CreateWindowExW(WS_EX_APPWINDOW, wc.lpszClassName, appName,
+                                 WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX,
+                                 0, 0, 1, 1, nullptr, nullptr, hInstance, nullptr);
+    if (!m_controls)
+        return false;
+    ShowWindow(m_controls, SW_SHOWMINNOACTIVE);
     return true;
 }
 
@@ -643,14 +684,10 @@ static BgraPixel MakePixel(COLORREF color, float alpha)
             static_cast<BYTE>(255 * alpha)};
 }
 
-// The original desktop overlay leaves a narrow margin on the sides and top.
-constexpr int edgeMargin = 10;
-
 void Renderer::SetPixel(int x, int y, COLORREF color, unsigned int depth,
                         float alpha)
 {
-    if (x <= edgeMargin || x >= m_Width - edgeMargin || y <= edgeMargin ||
-        y >= m_Height)
+    if (x < 0 || x >= m_Width || y < 0 || y >= m_Height)
         return;
 
     unsigned int &pixelDepth = m_depthBuffer[y * m_Width + x];
@@ -671,9 +708,11 @@ void Renderer::Rectangle(int left, int top, int right, int bottom,
     if (top > bottom)
         std::swap(top, bottom);
 
-    left = (std::max)(left, edgeMargin + 1);
-    right = (std::min)(right, m_Width - edgeMargin - 1);
-    top = (std::max)(top, edgeMargin + 1);
+    // Rectangle endpoints are inclusive. A brick resting against a monitor
+    // can cover column zero or the very last pixel of a row.
+    left = (std::max)(left, 0);
+    right = (std::min)(right, m_Width - 1);
+    top = (std::max)(top, 0);
     bottom = (std::min)(bottom, m_Height - 1);
     if (left > right || top > bottom)
         return;
@@ -821,7 +860,7 @@ void Renderer::circlePoints(int cx, int cy, int x, int y, COLORREF color,
 
 void Renderer::Shutdown()
 {
-    Shell_NotifyIcon(NIM_DELETE, &m_tnd);
+    DestroyWindow(m_controls);
     for (HWND window : m_windows)
         DestroyWindow(window);
     m_windows.clear();

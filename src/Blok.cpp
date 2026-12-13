@@ -39,21 +39,15 @@ size_t Blok::LayoutGroup(int group)
     return count;
 }
 
-int Blok::GetWidth()
+// Animate in the original artwork's units, then round to physical pixels.
+void Blok::SetPopWidth(int referenceWidth)
 {
-    return m_width;
-}
-int Blok::GetHeight()
-{
-    return m_height;
-}
-void Blok::SetWidth(int newWidth)
-{
-    m_width = newWidth;
-}
-void Blok::SetHeight(int newHeight)
-{
-    m_height = newHeight;
+    m_width = (referenceWidth * m_size.width + BrickSize::baseWidth / 2) /
+              BrickSize::baseWidth;
+    int referenceHeight =
+        referenceWidth + BrickSize::baseHeight - BrickSize::baseWidth;
+    m_height = (referenceHeight * m_size.height + BrickSize::baseHeight / 2) /
+               BrickSize::baseHeight;
 }
 
 int Blok::GetColorID()
@@ -269,12 +263,12 @@ bool Blok::CursorIntersectsPoint(int x, int y)
 {
     if (!HasLeft())
     {
-        if (x <= m_iX - BLOK_WIDTH / 2)
+        if (x <= m_iX - m_size.width / 2)
         {
             return false;
         }
 
-        if (x >= m_iX + BLOK_WIDTH)
+        if (x >= m_iX + m_size.width)
         {
             return false;
         }
@@ -286,7 +280,7 @@ bool Blok::CursorIntersectsPoint(int x, int y)
             return false;
         }
 
-        if (x >= m_iX + BLOK_WIDTH)
+        if (x >= m_iX + m_size.width)
         {
             return false;
         }
@@ -294,12 +288,12 @@ bool Blok::CursorIntersectsPoint(int x, int y)
 
     if (!HasTop())
     {
-        if (y <= m_iY - BLOK_WIDTH / 2)
+        if (y <= m_iY - m_size.width / 2)
         {
             return false;
         }
 
-        if (y >= m_iY + BLOK_HEIGHT)
+        if (y >= m_iY + m_size.height)
         {
             return false;
         }
@@ -311,7 +305,7 @@ bool Blok::CursorIntersectsPoint(int x, int y)
             return false;
         }
 
-        if (y >= m_iY + BLOK_HEIGHT)
+        if (y >= m_iY + m_size.height)
         {
             return false;
         }
@@ -326,12 +320,12 @@ bool Blok::IntersectsPoint(int x, int y)
     {
         return false;
     }
-    if (x > m_iX + BLOK_WIDTH)
+    if (x > m_iX + m_size.width)
     {
         return false;
     }
 
-    if (y > m_iY + BLOK_HEIGHT)
+    if (y > m_iY + m_size.height)
     {
         return false;
     }
@@ -346,38 +340,10 @@ bool Blok::IntersectsPoint(int x, int y)
 
 bool Blok::IntersectsBlok(Blok *poOther)
 {
-    if (std::abs(m_iX - poOther->m_iX) > BLOK_WIDTH)
-        return false;
-    if (std::abs(m_iY - poOther->m_iY) > BLOK_HEIGHT)
-        return false;
-
-    // We have an overlap
-    return true;
-
-    /*
-    if (IntersectsPoint(poOther->m_iX, poOther->m_iY))
-    {
-        return true;
-    }
-
-    if (IntersectsPoint(poOther->m_iX + BLOK_WIDTH, poOther->m_iY))
-    {
-        return true;
-    }
-
-    if (IntersectsPoint(poOther->m_iX, poOther->m_iY + BLOK_HEIGHT))
-    {
-        return true;
-    }
-
-    if (IntersectsPoint(poOther->m_iX + BLOK_WIDTH, poOther->m_iY +
-    BLOK_HEIGHT))
-    {
-        return true;
-    }
-
-    return false;
-    */
+    return m_iX <= poOther->m_iX + poOther->m_size.width &&
+           poOther->m_iX <= m_iX + m_size.width &&
+           m_iY <= poOther->m_iY + poOther->m_size.height &&
+           poOther->m_iY <= m_iY + m_size.height;
 }
 
 bool Blok::IntersectsAnyBlok()
@@ -392,24 +358,24 @@ bool Blok::IntersectsAnyBlok()
 
 bool Blok::CanMateWithBlok(Blok *poOther)
 {
-    if (m_poBottom == NULL)
+    if (!HasBottom() && !poOther->HasTop())
     {
-        if (m_iY + BLOK_HEIGHT + (BLOK_MATE_LENGTH) > poOther->m_iY &&
-            m_iY + BLOK_HEIGHT < poOther->m_iY &&
-            m_iX > poOther->m_iX - BLOK_WIDTH / 2.0f &&
-            m_iX < poOther->m_iX + BLOK_WIDTH / 2.0f)
+        if (m_iY + m_size.height + m_size.width > poOther->m_iY &&
+            m_iY + m_size.height < poOther->m_iY &&
+            m_iX > poOther->m_iX - m_size.width / 2.0f &&
+            m_iX < poOther->m_iX + m_size.width / 2.0f)
         {
             GAMESTATE.SetMateUp(false);
             return true;
         }
     }
 
-    if (m_poTop == NULL)
+    if (!HasTop() && !poOther->HasBottom())
     {
-        if (m_iY - BLOK_MATE_LENGTH < poOther->m_iY + BLOK_HEIGHT &&
-            m_iY > poOther->m_iY + BLOK_HEIGHT &&
-            m_iX > poOther->m_iX - BLOK_WIDTH / 2.0f &&
-            m_iX < poOther->m_iX + BLOK_WIDTH / 2.0f)
+        if (m_iY - m_size.width < poOther->m_iY + poOther->m_size.height &&
+            m_iY > poOther->m_iY + poOther->m_size.height &&
+            m_iX > poOther->m_iX - m_size.width / 2.0f &&
+            m_iX < poOther->m_iX + m_size.width / 2.0f)
         {
             GAMESTATE.SetMateUp(true);
             return true;
@@ -419,7 +385,7 @@ bool Blok::CanMateWithBlok(Blok *poOther)
     return false;
 }
 
-Blok *Blok::FindMate()
+Blok *Blok::FindMate(const MonitorLayout &layout)
 {
     SetMarks(1);
     Blok *ret = RecursiveFindMate();
@@ -433,26 +399,35 @@ Blok *Blok::FindMate()
         return NULL;
     }
 
+    if (!PrepareSnap(ret, layout))
+        return nullptr;
+    ret->SetStatic(true);
+
+    Blok *moving = GAMESTATE.GetMovingMate();
+    int previewGap = static_cast<int>(moving->Size().width * 0.25f);
+    int previewY = moving->GetY() < ret->GetY()
+                       ? ret->GetY() - moving->Size().height - previewGap
+                       : ret->GetY() + ret->Size().height + previewGap;
+    moving->SetBlokRenderPosition(ret->GetX(), previewY);
+    return ret;
+}
+
+bool Blok::PrepareSnap(Blok *ret, const MonitorLayout &layout)
+{
+    SetMarks(1);
     ret->SetMarks(3);
+    if (!GAMESTATE.SnapCellsAreFree(layout))
+    {
+        ret->SetMarks(0);
+        SetMarks(0);
+        ClearMates();
+        SetMarks(0);
+        return false;
+    }
     RecursiveMakeMatches();
     ret->SetMarks(0);
     SetMarks(0);
-
-    if (GAMESTATE.GetMovingMate()->m_iY < GAMESTATE.GetStaticMate()->m_iY)
-    {
-        GAMESTATE.GetMovingMate()->SetBlokRenderPosition(
-            GAMESTATE.GetStaticMate()->m_iX,
-            GAMESTATE.GetStaticMate()->m_iY -
-                (int)(BLOK_HEIGHT + BLOK_MATE_LENGTH / 4.0f));
-    }
-    else
-    {
-        GAMESTATE.GetMovingMate()->SetBlokRenderPosition(
-            GAMESTATE.GetStaticMate()->m_iX,
-            GAMESTATE.GetStaticMate()->m_iY +
-                (int)(BLOK_HEIGHT + BLOK_MATE_LENGTH / 4.0f));
-    }
-    return ret;
+    return true;
 }
 
 Blok *Blok::RecursiveFindMate()
@@ -520,21 +495,18 @@ void Blok::RecursiveMakeMatches()
     m_poTopDesiredMate = NULL;
     m_poBottomDesiredMate = NULL;
 
-    for (unsigned int i = 0; i < GAMESTATE.m_vpoBloks.size(); i++)
+    const LayoutPoint cell = GAMESTATE.SnapCell(*this, true);
+    for (Blok *other : GAMESTATE.m_vpoBloks)
     {
-        if (GAMESTATE.m_vpoBloks[i]->m_iMark == 3 &&
-            CanMateWithBlok(GAMESTATE.m_vpoBloks[i]))
-        {
-            GAMESTATE.m_vpoBloks[i]->m_iMark = 4;
-            if (GAMESTATE.m_vpoBloks[i]->m_iY < m_iY)
-            {
-                m_poTopDesiredMate = GAMESTATE.m_vpoBloks[i];
-            }
-            else
-            {
-                m_poBottomDesiredMate = GAMESTATE.m_vpoBloks[i];
-            }
-        }
+        if (other->m_iMark != 3)
+            continue;
+        const LayoutPoint target = GAMESTATE.SnapCell(*other, false);
+        if (cell.x != target.x)
+            continue;
+        if (target.y == cell.y - 1 && !HasTop() && !other->HasBottom())
+            m_poTopDesiredMate = other;
+        else if (target.y == cell.y + 1 && !HasBottom() && !other->HasTop())
+            m_poBottomDesiredMate = other;
     }
 
     if (m_poLeft != NULL)
@@ -586,9 +558,9 @@ void Blok::AttachLeft(Blok *poLeft, bool bMoveOther)
 {
     m_poLeft = poLeft;
     if (bMoveOther)
-        m_poLeft->SetBlokPosition(m_iX - BLOK_WIDTH, m_iY);
+        m_poLeft->SetBlokPosition(m_iX - m_size.width, m_iY);
     if (bMoveOther)
-        m_poLeft->SetBlokRenderPosition(m_iRenderX - BLOK_WIDTH, m_iRenderY);
+        m_poLeft->SetBlokRenderPosition(m_iRenderX - m_size.width, m_iRenderY);
 
     m_poLeft->m_poRight = this;
 }
@@ -597,9 +569,9 @@ void Blok::AttachRight(Blok *poRight, bool bMoveOther)
 {
     m_poRight = poRight;
     if (bMoveOther)
-        m_poRight->SetBlokPosition(m_iX - BLOK_WIDTH, m_iY);
+        m_poRight->SetBlokPosition(m_iX + m_size.width, m_iY);
     if (bMoveOther)
-        m_poRight->SetBlokRenderPosition(m_iRenderX - BLOK_WIDTH, m_iRenderY);
+        m_poRight->SetBlokRenderPosition(m_iRenderX - m_size.width, m_iRenderY);
 
     m_poRight->m_poLeft = this;
 }
@@ -608,7 +580,7 @@ void Blok::AttachTop(Blok *poTop, bool bMoveOther)
 {
     m_poTop = poTop;
     if (bMoveOther)
-        m_poTop->SetBlokPosition(m_iX, m_iY - BLOK_HEIGHT);
+        m_poTop->SetBlokPosition(m_iX, m_iY - m_size.height);
 
     m_poTop->m_poBottom = this;
 }
@@ -618,7 +590,7 @@ void Blok::AttachBottom(Blok *poBottom, bool bMoveOther)
     m_poBottom = poBottom;
 
     if (bMoveOther)
-        m_poBottom->SetBlokPosition(m_iX, m_iY + BLOK_HEIGHT);
+        m_poBottom->SetBlokPosition(m_iX, m_iY + m_size.height);
 
     m_poBottom->m_poTop = this;
 }
@@ -769,22 +741,22 @@ void Blok::RecursiveFixNeighbors(int x, int y)
 
     if (m_poLeft != NULL)
     {
-        m_poLeft->RecursiveFixNeighbors(x - BLOK_WIDTH, y);
+        m_poLeft->RecursiveFixNeighbors(x - m_size.width, y);
     }
 
     if (m_poRight != NULL)
     {
-        m_poRight->RecursiveFixNeighbors(x + BLOK_WIDTH, y);
+        m_poRight->RecursiveFixNeighbors(x + m_size.width, y);
     }
 
     if (m_poTop != NULL)
     {
-        m_poTop->RecursiveFixNeighbors(x, y - BLOK_HEIGHT);
+        m_poTop->RecursiveFixNeighbors(x, y - m_size.height);
     }
 
     if (m_poBottom != NULL)
     {
-        m_poBottom->RecursiveFixNeighbors(x, y + BLOK_HEIGHT);
+        m_poBottom->RecursiveFixNeighbors(x, y + m_size.height);
     }
 }
 
@@ -802,22 +774,22 @@ void Blok::RecursiveFixRenderNeighbors(int x, int y)
 
     if (m_poLeft != NULL)
     {
-        m_poLeft->RecursiveFixRenderNeighbors(x - BLOK_WIDTH, y);
+        m_poLeft->RecursiveFixRenderNeighbors(x - m_size.width, y);
     }
 
     if (m_poRight != NULL)
     {
-        m_poRight->RecursiveFixRenderNeighbors(x + BLOK_WIDTH, y);
+        m_poRight->RecursiveFixRenderNeighbors(x + m_size.width, y);
     }
 
     if (m_poTop != NULL)
     {
-        m_poTop->RecursiveFixRenderNeighbors(x, y - BLOK_HEIGHT);
+        m_poTop->RecursiveFixRenderNeighbors(x, y - m_size.height);
     }
 
     if (m_poBottom != NULL)
     {
-        m_poBottom->RecursiveFixRenderNeighbors(x, y + BLOK_HEIGHT);
+        m_poBottom->RecursiveFixRenderNeighbors(x, y + m_size.height);
     }
 }
 
@@ -896,7 +868,6 @@ void Blok::RecursiveMate()
         m_poTop->m_poBottom = this;
 
         m_poTopDesiredMate = NULL;
-        m_poBottomDesiredMate = NULL;
     }
 
     if (m_poBottomDesiredMate)
@@ -904,7 +875,6 @@ void Blok::RecursiveMate()
         m_poBottom = m_poBottomDesiredMate;
         m_poBottom->m_poTop = this;
         m_poBottomDesiredMate = NULL;
-        m_poTopDesiredMate = NULL;
     }
 }
 
@@ -926,6 +896,7 @@ void Blok::Mate()
     RecursiveClearHoldWeights();
     SetMarks(0);
 
+    ResizeConstruction(GAMESTATE.GetStaticMate()->Size());
     RecursiveMate();
     SetMarks(0);
 
@@ -1667,69 +1638,131 @@ bool Blok::PhysicsInited()
     return m_physicsBodyId.index1 != 0;
 }
 
-void Blok::InitPhysics(b2BodyId newBody, float offsetX, float offsetY)
+bool Blok::IsBodyAnchor() const
+{
+    return m_physicsBodyId.index1 != 0 &&
+           b2Body_GetUserData(m_physicsBodyId) == this;
+}
+
+void Blok::SetConstructionDamping(float damping)
+{
+    if (IsBodyAnchor())
+    {
+        b2Body_SetLinearDamping(m_physicsBodyId, damping);
+        b2Body_SetAwake(m_physicsBodyId, true);
+    }
+}
+
+LayoutPoint Blok::BodyAnchor() const
+{
+    Renderer::Pixel at(b2Body_GetPosition(m_physicsBodyId));
+    return {at.m_iX, at.m_iY};
+}
+
+void Blok::ResizeConstruction(BrickSize size)
 {
     if (PhysicsInited())
+        PHYSICS.ResizeMouseAnchor(m_physicsBodyId, m_size, size);
+    ResizeNeighbors(size, m_iX, m_iY);
+    SetMarks(0);
+    if (PhysicsInited())
     {
+        b2Body_ApplyMassFromShapes(m_physicsBodyId);
+        b2Body_SetAwake(m_physicsBodyId, true);
+    }
+}
+
+// Walk the connection grid once. Keeping the same body preserves motion,
+// drag capture, and the links between neighbours.
+void Blok::ResizeNeighbors(BrickSize size, int x, int y)
+{
+    if (m_iMark != 0)
         return;
-    }
-
-    m_physicsBodyId = newBody;
-
-    if (offsetX == 0 && offsetY == 0)
+    m_iMark = 1;
+    if (PhysicsInited())
     {
-        b2Vec2 center = GetPhysicsPos();
-        offsetX = center.x;
-        offsetY = center.y;
+        m_shapePos.x =
+            std::round(m_shapePos.x / (m_size.width * PIXELS_TO_PHYSICS)) *
+            size.width * PIXELS_TO_PHYSICS;
+        m_shapePos.y =
+            std::round(m_shapePos.y / (m_size.height * PIXELS_TO_PHYSICS)) *
+            size.height * PIXELS_TO_PHYSICS;
     }
+    m_size = size;
+    m_width = size.width;
+    m_height = size.height;
+    m_iX = m_iRenderX = x;
+    m_iY = m_iRenderY = y;
+    if (PhysicsInited())
+    {
+        b2Polygon shape = CollisionPolygon();
+        b2Shape_SetPolygon(m_physicsShapeId, &shape);
+    }
+    if (m_poLeft)
+        m_poLeft->ResizeNeighbors(size, x - size.width, y);
+    if (m_poRight)
+        m_poRight->ResizeNeighbors(size, x + size.width, y);
+    if (m_poTop)
+        m_poTop->ResizeNeighbors(size, x, y - size.height);
+    if (m_poBottom)
+        m_poBottom->ResizeNeighbors(size, x, y + size.height);
+}
 
-    b2Vec2 pos = {offsetX, offsetY};
+b2Polygon Blok::CollisionPolygon() const
+{
+    // Match the front face and its slanted sides. An inset collider left
+    // visible corners inside other bricks even after Box2D had separated them.
+    const float w = static_cast<float>(m_size.width);
+    const float h = static_cast<float>(m_size.height);
+    const float trim = static_cast<float>((m_size.width - 2) / 2);
+    b2Vec2 outline[8] = {{0, -h},          {w, -h},       {w, 0},
+                         {w - trim, trim}, {-trim, trim}, {-trim, trim - h}};
+    int count = 6;
+    if (!HasTop())
+    {
+        // Two points cover the crown of the exposed stud. Box2D takes the
+        // convex hull, so the body slides smoothly past neighbouring studs.
+        float studTop = w * 0.25f + h * 0.25f + w * 0.175f;
+        outline[count++] = {0.1f * w, studTop};
+        outline[count++] = {0.4f * w, studTop};
+    }
+    for (int i = 0; i < count; ++i)
+        outline[i] = m_shapePos + outline[i] * PIXELS_TO_PHYSICS;
+    b2Hull hull = b2ComputeHull(outline, count);
+    return b2MakePolygon(&hull, 0);
+}
 
-    m_shapePos = pos - b2Body_GetPosition(m_physicsBodyId);
-    // The drawn stud and slanted side make the silhouette asymmetric.
-    // Match the original collision footprint, slightly inset from the art.
-    constexpr float halfWidth = BLOK_WIDTH * 1.4f * 0.5f;
-    constexpr float centerShift = BLOK_WIDTH * 0.2f;
-    constexpr float left = (-halfWidth + centerShift) * PIXELS_TO_PHYSICS;
-    constexpr float right = (halfWidth + centerShift) * PIXELS_TO_PHYSICS;
-    constexpr float top =
-        (BLOK_WIDTH * 0.25f + BLOK_HEIGHT * 0.5f) * PIXELS_TO_PHYSICS;
-    b2Vec2 corners[] = {{right, top}, {right, -top}, {left, -top}, {left, top}};
-    for (b2Vec2 &corner : corners)
-        corner = m_shapePos + corner * 0.9f;
+void Blok::InitPhysics(b2BodyId body)
+{
+    InitNeighborShapes(body, GetPhysicsPos() - b2Body_GetPosition(body));
+}
 
-    b2Hull hull = b2ComputeHull(corners, 4);
-    b2Polygon shape = b2MakePolygon(&hull, 0);
+void Blok::InitNeighborShapes(b2BodyId newBody, b2Vec2 offset)
+{
+    if (PhysicsInited())
+        return;
+    m_physicsBodyId = newBody;
+    m_shapePos = offset;
+    b2Polygon shape = CollisionPolygon();
 
     b2ShapeDef shapeDef = b2DefaultShapeDef();
+    shapeDef.userData =
+        this; // A contact identifies the two actual bricks in a construction.
     shapeDef.density = 1.0f;
     shapeDef.friction = 0.3f;
 
     m_physicsShapeId = b2CreatePolygonShape(m_physicsBodyId, &shapeDef, &shape);
 
-    if (m_poLeft != NULL)
-    {
-        m_poLeft->InitPhysics(
-            newBody, offsetX - (float)BLOK_WIDTH * PIXELS_TO_PHYSICS, offsetY);
-    }
-
-    if (m_poRight != NULL)
-    {
-        m_poRight->InitPhysics(
-            newBody, offsetX + (float)BLOK_WIDTH * PIXELS_TO_PHYSICS, offsetY);
-    }
-
-    if (m_poTop != NULL)
-    {
-        m_poTop->InitPhysics(newBody, offsetX,
-                             offsetY + (float)BLOK_HEIGHT * PIXELS_TO_PHYSICS);
-    }
-
-    if (m_poBottom != NULL)
-    {
-        m_poBottom->InitPhysics(
-            newBody, offsetX, offsetY - (float)BLOK_HEIGHT * PIXELS_TO_PHYSICS);
-    }
+    float width = m_size.width * PIXELS_TO_PHYSICS;
+    float height = m_size.height * PIXELS_TO_PHYSICS;
+    if (m_poLeft)
+        m_poLeft->InitNeighborShapes(newBody, {offset.x - width, offset.y});
+    if (m_poRight)
+        m_poRight->InitNeighborShapes(newBody, {offset.x + width, offset.y});
+    if (m_poTop)
+        m_poTop->InitNeighborShapes(newBody, {offset.x, offset.y + height});
+    if (m_poBottom)
+        m_poBottom->InitNeighborShapes(newBody, {offset.x, offset.y - height});
 }
 
 void Blok::ClearPhysics(std::set<b2BodyId> *pBodies)
@@ -1789,9 +1822,10 @@ void Blok::SetPosFromPhysics()
 {
     if (PhysicsEnabled() && !IsMateEnabled())
     {
-        Renderer::Pixel p(b2Body_GetPosition(m_physicsBodyId) + m_shapePos);
-        m_iRenderX = m_iX = (int)(p.m_iX); // -BLOK_WIDTH * .25f;
-        m_iRenderY = m_iY = (int)(p.m_iY - (float)BLOK_WIDTH * .25f);
+        // The body and artwork share the top-left corner of the front face.
+        Renderer::Pixel point(b2Body_GetPosition(m_physicsBodyId) + m_shapePos);
+        m_iRenderX = m_iX = point.m_iX;
+        m_iRenderY = m_iY = point.m_iY;
     }
 }
 

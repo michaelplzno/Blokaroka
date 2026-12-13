@@ -1,6 +1,8 @@
 #include "MonitorLayout.h"
 
 #include <algorithm>
+#include <cstdlib>
+#include <limits>
 
 namespace
 {
@@ -113,6 +115,17 @@ int MonitorLayout::MonitorIndexAtVirtual(int virtualX, int virtualY) const
     return MonitorIndexAtScreen(screen.x, screen.y);
 }
 
+BrickSize MonitorLayout::BrickSizeAt(LayoutPoint point,
+                                     BrickSize fallback) const
+{
+    const int index = MonitorIndexAtVirtual(point.x, point.y);
+    if (index < 0)
+        return fallback; // A construction can straddle a gap between displays.
+    const MonitorInfo &monitor = m_monitors[index];
+    return {(BrickSize::baseWidth * monitor.dpiX + 48) / 96,
+            (BrickSize::baseHeight * monitor.dpiY + 48) / 96};
+}
+
 MonitorRect MonitorLayout::VirtualRect(int index) const
 {
     MonitorRect rect = m_monitors[index].bounds;
@@ -164,7 +177,8 @@ std::vector<WallSegment> MonitorLayout::ExteriorWalls() const
             int origin = horizontal ? m_left : m_top;
             for (const auto &run : runs)
             {
-                walls.push_back({horizontal, fixed - (horizontal ? m_top : m_left),
+                walls.push_back({horizontal,
+                                 fixed - (horizontal ? m_top : m_left),
                                  run.first - origin, run.second - origin});
             }
         };
@@ -176,6 +190,85 @@ std::vector<WallSegment> MonitorLayout::ExteriorWalls() const
     }
 
     return walls;
+}
+
+// Windows work areas do not overlap. Sum their intersections so an open seam
+// can run through a brick, while a taskbar or an inside corner leaves a gap.
+bool MonitorLayout::ContainsWorkArea(MonitorRect rect) const
+{
+    long long covered = 0;
+    for (const MonitorInfo &monitor : m_monitors)
+    {
+        const auto &work = monitor.work;
+        int w = std::min(rect.right, work.right - m_left) -
+                std::max(rect.left, work.left - m_left);
+        int h = std::min(rect.bottom, work.bottom - m_top) -
+                std::max(rect.top, work.top - m_top);
+        if (w > 0 && h > 0)
+            covered += static_cast<long long>(w) * h;
+    }
+    return covered == static_cast<long long>(rect.Width()) * rect.Height();
+}
+
+LayoutPoint MonitorLayout::FitConstruction(
+    const std::vector<MonitorRect> &faces) const
+{
+    auto fits = [&](int dx, int dy) {
+        for (const auto &r : faces)
+            if (!ContainsWorkArea(
+                    {r.left + dx, r.top + dy, r.right + dx, r.bottom + dy}))
+                return false;
+        return true;
+    };
+    if (Empty() || fits(0, 0))
+        return {};
+
+    // The shortest correction either leaves an axis alone or aligns a brick
+    // edge with a work-area edge. Check the smallest shifts first. Moving the
+    // entire group by one offset preserves the connections across monitors.
+    std::vector<int> xs{0}, ys{0};
+    for (const auto &monitor : m_monitors)
+    {
+        const auto &work = monitor.work;
+        for (const auto &r : faces)
+        {
+            xs.push_back(work.left - m_left - r.left);
+            xs.push_back(work.right - m_left - r.right);
+            ys.push_back(work.top - m_top - r.top);
+            ys.push_back(work.bottom - m_top - r.bottom);
+        }
+    }
+    auto nearestFirst = [](std::vector<int> &offsets) {
+        std::sort(offsets.begin(), offsets.end(), [](int a, int b) {
+            if (std::abs(a) == std::abs(b))
+                return a < b;
+            return std::abs(a) < std::abs(b);
+        });
+        offsets.erase(std::unique(offsets.begin(), offsets.end()),
+                      offsets.end());
+    };
+    nearestFirst(xs);
+    nearestFirst(ys);
+    LayoutPoint best{};
+    double bestDistance = std::numeric_limits<double>::infinity();
+    for (int x : xs)
+    {
+        if (double(x) * x >= bestDistance)
+            break;
+        for (int y : ys)
+        {
+            double distance = double(x) * x + double(y) * y;
+            if (distance >= bestDistance)
+                break;
+            if (fits(x, y))
+            {
+                best = {x, y};
+                bestDistance = distance;
+                break;
+            }
+        }
+    }
+    return best; // Oversized constructions keep their reachable position.
 }
 
 // Find the shortest move that fits a brick in a remaining work area. This

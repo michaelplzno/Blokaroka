@@ -181,6 +181,21 @@ static void TestLayoutChangeDetection()
     CHECK(!(a == c));
 }
 
+static void TestSteppedWorkArea()
+{
+    auto left = MakeMonitor(-500, -100, 0, 700, 144, false);
+    auto middle = MakeMonitor(0, 0, 500, 600, 192, true);
+    middle.work.bottom = 560;
+    MonitorLayout layout;
+    layout.SetMonitors({left, middle});
+
+    // Virtual x=500 is the seam. Virtual y=660 is only the middle floor.
+    CHECK(layout.ContainsWorkArea({485, 639, 515, 657}));
+    CHECK(!layout.ContainsWorkArea({485, 650, 515, 668}));
+    auto shift = layout.FitConstruction({{445, 672, 475, 708}, {500, 648, 530, 684}});
+    CHECK(shift.x == 0 && shift.y == -24);
+}
+
 int main()
 {
     TestSingleMonitorWithTaskbar();
@@ -188,6 +203,7 @@ int main()
     TestNegativeOriginLShaped();
     TestStackedOffsetMonitors();
     TestLayoutChangeDetection();
+    TestSteppedWorkArea();
 
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

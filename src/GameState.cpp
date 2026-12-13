@@ -3,9 +3,65 @@
 
 GameState GAMESTATE;
 
-void GameState::GenerateRandomBloks()
+namespace
 {
-    MonitorRect primary = RENDER.GetLayout().PrimaryVirtualRect();
+// A snap, save reload, or DPI change can reposition a group without a
+// physics step. On reload and resize, move its connected bricks together.
+using BrickIterator = std::vector<Blok *>::const_iterator;
+void FitBricks(const MonitorLayout &layout, BrickIterator first,
+               BrickIterator end)
+{
+    std::vector<MonitorRect> faces;
+    for (auto it = first; it != end; ++it)
+    {
+        const Blok *brick = *it;
+        faces.push_back({brick->GetX(), brick->GetY(),
+                         brick->GetX() + brick->Size().width,
+                         brick->GetY() + brick->Size().height});
+    }
+    LayoutPoint correction = layout.FitConstruction(faces);
+    if (correction.x || correction.y)
+    {
+        std::set<b2BodyId> shifted;
+        for (auto it = first; it != end; ++it)
+            (*it)->ShiftDesktopPosition(correction.x, correction.y, 0, shifted);
+    }
+}
+
+// The shaded side slopes up and left. Near a taskbar step the front face
+// alone can fit even when one of these slices crosses the work-area edge.
+bool SnapBodyFits(const MonitorLayout &layout, MonitorRect face, int trim)
+{
+    if (layout.Empty())
+        return true;
+    if (layout.ContainsWorkArea({face.left - trim, face.top - trim,
+                                 face.right, face.bottom}))
+        return true;
+    for (int inset = 0; inset <= trim; ++inset)
+    {
+        if (!layout.ContainsWorkArea({face.left - inset, face.top - inset,
+                                      face.right - inset, face.bottom - inset}))
+            return false;
+    }
+    return true;
+}
+
+void CreateBodyAtCurrentSize(Blok *anchor)
+{
+    b2BodyId body = PHYSICS.GenerateBody();
+    b2Body_SetTransform(body, anchor->GetPhysicsPos(), b2Rot_identity);
+    b2Body_SetUserData(body, anchor);
+    anchor->InitPhysics(body);
+}
+} // namespace
+
+void GameState::GenerateRandomBloks(const MonitorLayout &layout)
+{
+    if (layout.Empty())
+        return;
+    const MonitorRect work = layout.Monitor(layout.PrimaryIndex()).work;
+    const LayoutPoint origin = layout.ScreenToVirtual(work.left, work.top);
+    const BrickSize size = layout.BrickSizeAt(origin);
     for (int i = 0; i < 100; i++)
     {
         COLORREF color = RGB(0, 0, 0);
@@ -31,45 +87,193 @@ void GameState::GenerateRandomBloks()
             color = COLOR_BLUE;
         }
 
-        int width = rand() % 3;
+        const int studs = 1 << (rand() % 3);
+        // The anchor is the rightmost stud. Fit the whole row in the work
+        // area so gravity starts every brick on the playable side of the wall.
+        const int leftReach = (studs - 1) * size.width + size.width / 2;
+        const int topReach = size.width / 2 + size.height / 4;
+        int x = origin.x + leftReach +
+                rand() % std::max(1, work.Width() - leftReach - size.width);
+        int y = origin.y + topReach +
+                rand() % std::max(1, work.Height() - topReach - size.height);
+        Blok *anchor = new Blok(color, x, y);
+        m_vpoBloks.push_back(anchor);
 
-        int x =
-            primary.left + rand() % std::max(1, primary.Width() - BLOK_WIDTH);
-        int y =
-            primary.top + rand() % std::max(1, primary.Height() - BLOK_HEIGHT);
-        m_vpoBloks.push_back(new Blok(color, x, y));
-
-        for (int i = 0; i < pow(2.0f, width) - 1; i++)
+        for (int stud = 1; stud < studs; ++stud)
         {
             Blok *newLego = new Blok(color, x, y);
             m_vpoBloks.back()->AttachLeft(newLego);
             m_vpoBloks.push_back(newLego);
         }
+        anchor->ResizeConstruction(size);
     }
 }
 
-void GameState::Update()
+void GameState::CreateConstructionBody(Blok *anchor,
+                                       const MonitorLayout &layout)
 {
-    for (unsigned int i = 0; i < m_vpoBloks.size(); i++)
+    // Saved files describe links and an anchor in desktop pixels. Lay the
+    // links out at today's scale before making shapes. A snap already chose
+    // and checked its grid, so it creates its body at that exact size.
+    anchor->ResizeConstruction(
+        layout.BrickSizeAt({anchor->GetX(), anchor->GetY()}, anchor->Size()));
+    CreateBodyAtCurrentSize(anchor);
+}
+
+void GameState::Update(const MonitorLayout &layout)
+{
+    for (Blok *brick : m_vpoBloks)
     {
-
-        if (!m_vpoBloks[i]->PhysicsInited())
+        if (!brick->PhysicsInited())
         {
-            b2BodyId body = PHYSICS.GenerateBody();
-            b2Rot rot = b2Rot_identity;
-            b2Body_SetTransform(body, m_vpoBloks[i]->GetPhysicsPos(), rot);
-            b2Body_SetUserData(body, m_vpoBloks[i]);
-
-            m_vpoBloks[i]->InitPhysics(body);
-
-            m_vpoBloks[i]->SetBlokRenderPosition(m_vpoBloks[i]->GetX(),
-                                                 m_vpoBloks[i]->GetY());
+            CreateConstructionBody(brick, layout);
         }
-        else
+        else if (brick->IsBodyAnchor() && !brick->IsMateEnabled())
         {
-            m_vpoBloks[i]->SetPosFromPhysics();
+            // One scale for the entire construction keeps studs aligned at a
+            // seam. During a drag the pointer chooses the destination display.
+            LayoutPoint point =
+                brick == m_poSelectedBlok
+                    ? LayoutPoint{RENDER.m_iLastMouseX, RENDER.m_iLastMouseY}
+                    : brick->BodyAnchor();
+            BrickSize size = layout.BrickSizeAt(point, brick->Size());
+            if (!(size == brick->Size()))
+            {
+                brick->ResizeConstruction(size);
+                std::vector<Blok *> resized;
+                for (Blok *part : m_vpoBloks)
+                    if (B2_ID_EQUALS(brick->Body(), part->Body()))
+                        resized.push_back(part);
+                FitBricks(layout, resized.begin(), resized.end());
+            }
         }
     }
+
+    // Apply the newest pointer target, solve contacts, then take the visual
+    // snapshot. Physics outlines and artwork now describe the same frame.
+    PHYSICS.Update();
+    for (Blok *brick : m_vpoBloks)
+        brick->SetPosFromPhysics();
+    if (m_autoSnap && m_iState != GS_Drag_Splitting)
+        SnapContacts(layout);
+}
+
+void GameState::SnapContacts(const MonitorLayout &layout)
+{
+    // Read contacts after the solver finishes. Joining replaces both bodies,
+    // so collect brick pointers before changing any Box2D contact data.
+    m_snapPairs.clear();
+    for (Blok *anchor : m_vpoBloks)
+    {
+        if (!anchor->IsBodyAnchor())
+            continue;
+        b2BodyId body = anchor->Body();
+        int capacity = b2Body_GetContactCapacity(body);
+        if (capacity == 0)
+            continue;
+        m_contacts.resize(capacity);
+        int count = b2Body_GetContactData(body, m_contacts.data(), capacity);
+        for (int i = 0; i < count; ++i)
+        {
+            const auto &contact = m_contacts[i];
+            if (!B2_ID_EQUALS(body, b2Shape_GetBody(contact.shapeIdA)) ||
+                std::abs(contact.manifold.normal.y) < 0.9f)
+                continue; // Process each pair once, and only on a vertical
+                          // impact.
+            auto *a =
+                static_cast<Blok *>(b2Shape_GetUserData(contact.shapeIdA));
+            auto *b =
+                static_cast<Blok *>(b2Shape_GetUserData(contact.shapeIdB));
+            if (!a || !b)
+                continue; // Monitor edges have no brick.
+            bool resting = PHYSICS.IsGravityOn() && !b2Body_IsAwake(body) &&
+                           !b2Body_IsAwake(b->Body());
+            // Express impact speed in brick heights per second so a 200%
+            // monitor takes the same gesture as a 100% monitor.
+            float threshold = 8.0f * a->Size().height * PIXELS_TO_PHYSICS;
+            for (int p = 0; p < contact.manifold.pointCount; ++p)
+            {
+                const auto &point = contact.manifold.points[p];
+                bool impact = point.maxNormalImpulse > 0 &&
+                              -point.normalVelocity >= threshold;
+                if (impact || (resting && point.separation <= 0.005f))
+                {
+                    if (a->GetY() > b->GetY())
+                        std::swap(a, b);
+                    m_snapPairs.push_back({a, b, a->Body(), b->Body()});
+                    break;
+                }
+            }
+        }
+    }
+    for (const auto &pair : m_snapPairs)
+    {
+        // An earlier join in the pile may already have replaced these bodies.
+        if (b2Body_IsValid(pair.upperBody) && b2Body_IsValid(pair.lowerBody))
+            TryContactSnap(pair.upper, pair.lower, layout);
+    }
+}
+
+void GameState::TryContactSnap(Blok *upper, Blok *lower,
+                               const MonitorLayout &layout)
+{
+    if (!upper->PhysicsInited() || !lower->PhysicsInited() ||
+        B2_ID_EQUALS(upper->Body(), lower->Body()) || upper->HasBottom() ||
+        lower->HasTop())
+        return;
+    if (std::abs(upper->GetX() - lower->GetX()) >
+        std::min(upper->Size().width, lower->Size().width) / 3)
+        return;
+    if (m_poSelectedBlok &&
+        !B2_ID_EQUALS(m_poSelectedBlok->Body(), upper->Body()) &&
+        !B2_ID_EQUALS(m_poSelectedBlok->Body(), lower->Body()))
+        return; // Leave an unrelated drag preview intact.
+    if (m_iState == GS_Drag_Mating)
+    {
+        // The player already has a manual preview on this pair. An impact
+        // can commit it immediately, but must never commit another preview.
+        bool samePair = (m_poMovingMate == upper && m_poStaticMate == lower) ||
+                        (m_poMovingMate == lower && m_poStaticMate == upper);
+        if (!samePair || !PendingSnapFits(layout))
+            return;
+        SetState(GS_Static);
+        if (GetCapture())
+            ReleaseCapture();
+        return;
+    }
+    if (!upper->CanMateWithBlok(lower))
+        return;
+    m_poMovingMate = upper;
+    m_poStaticMate = lower;
+    if (!upper->PrepareSnap(lower, layout))
+    {
+        m_poMovingMate = m_poStaticMate = nullptr;
+        return;
+    }
+
+    const float massA = b2Body_GetMass(upper->Body());
+    const float massB = b2Body_GetMass(lower->Body());
+    b2Vec2 momentum = massA * b2Body_GetLinearVelocity(upper->Body()) +
+                      massB * b2Body_GetLinearVelocity(lower->Body());
+    bool finishDrag = m_poSelectedBlok != nullptr;
+    if (finishDrag)
+    {
+        PHYSICS.OnMouseUp();
+        m_poSelectedBlok->SetRenderState(Blok::BRS_SOLID);
+        m_poSelectedBlok = nullptr;
+        m_iState = GS_Static;
+    }
+    // Keep the fixed construction's anchor. A connector hanging over a
+    // mixed-DPI seam may be on a different monitor from that anchor.
+    auto *anchor = static_cast<Blok *>(b2Body_GetUserData(lower->Body()));
+    upper->Mate();
+    CreateBodyAtCurrentSize(anchor);
+    if (massA + massB > 0)
+        b2Body_SetLinearVelocity(lower->Body(),
+                                 (1.0f / (massA + massB)) * momentum);
+    m_poMovingMate = m_poStaticMate = nullptr;
+    if (finishDrag && GetCapture())
+        ReleaseCapture();
 }
 
 void GameState::ClearBloks()
@@ -98,21 +302,9 @@ void GameState::ClearBloks()
 
 void GameState::RegenPhysics()
 {
-    for (unsigned int i = 0; i < m_vpoBloks.size(); i++)
-    {
-        if (!m_vpoBloks[i]->PhysicsInited())
-        {
-            m_vpoBloks[i]->SetBlokRenderPosition(m_vpoBloks[i]->GetX(),
-                                                 m_vpoBloks[i]->GetY());
-
-            b2BodyId body = PHYSICS.GenerateBody();
-            b2Rot rot = b2Rot_identity;
-            b2Body_SetTransform(body, m_vpoBloks[i]->GetPhysicsPos(), rot);
-            b2Body_SetUserData(body, m_vpoBloks[i]);
-
-            m_vpoBloks[i]->InitPhysics(body);
-        }
-    }
+    for (Blok *brick : m_vpoBloks)
+        if (!brick->PhysicsInited())
+            CreateConstructionBody(brick, RENDER.GetLayout());
 }
 
 void GameState::SetState(int iNewState)
@@ -136,22 +328,15 @@ void GameState::SetState(int iNewState)
 
             if (m_poSelectedBlok != NULL)
             {
-                m_poSelectedBlok->Mate();
-
-                std::set<b2BodyId> toDestroy;
-                m_poSelectedBlok->ClearPhysics(&toDestroy);
-                if (m_poStaticMate != NULL)
+                if (PendingSnapFits(RENDER.GetLayout()))
                 {
-                    m_poStaticMate->ClearPhysics(&toDestroy);
+                    auto *anchor = static_cast<Blok *>(
+                        b2Body_GetUserData(m_poStaticMate->Body()));
+                    m_poSelectedBlok->Mate();
+                    CreateBodyAtCurrentSize(anchor);
                 }
-
-                for (std::set<b2BodyId>::iterator it = toDestroy.begin();
-                     it != toDestroy.end(); ++it)
-                {
-                    PHYSICS.DestroyBody(*it);
-                }
-
-                m_poSelectedBlok->SetMarks(0);
+                else
+                    m_poStaticMate->SetStatic(false);
             }
         }
 
@@ -206,21 +391,22 @@ void GameState::MoveSelected(int x, int y, int deltaX, int deltaY)
 {
     if (m_iState == GS_Drag_Mating)
     {
+        const int snapDistance = m_poSelectedBlok->Size().width;
         // While the two faces line up, measure the drag from the snap point.
         // Pushing them together commits the join. Pulling away frees the brick.
         m_iMateDeltaX += deltaX;
         m_iMateDeltaY += deltaY;
 
-        if ((m_iMateDeltaY < -BLOK_MATE_LENGTH * .5f && m_bMateUp) ||
-            (m_iMateDeltaY > BLOK_MATE_LENGTH * .5f && !m_bMateUp))
+        if ((m_iMateDeltaY < -snapDistance * .5f && m_bMateUp) ||
+            (m_iMateDeltaY > snapDistance * .5f && !m_bMateUp))
 
         {
             PHYSICS.OnMouseUp();
 
             SetState(GS_Static);
         }
-        else if (std::abs(m_iMateDeltaX) > 1.5f * BLOK_MATE_LENGTH ||
-                 std::abs(m_iMateDeltaY) > 0.6f * BLOK_MATE_LENGTH)
+        else if (std::abs(m_iMateDeltaX) > 1.5f * snapDistance ||
+                 std::abs(m_iMateDeltaY) > 0.6f * snapDistance)
         {
             m_poStaticMate->SetStatic(false);
             m_poStaticMate->MarkMateDisabled();
@@ -236,7 +422,7 @@ void GameState::MoveSelected(int x, int y, int deltaX, int deltaY)
 
         if (m_iState != GS_Drag_Splitting && m_poSelectedBlok)
         {
-            Blok *mate = m_poSelectedBlok->FindMate();
+            Blok *mate = m_poSelectedBlok->FindMate(RENDER.GetLayout());
             if (mate)
             {
                 SetState(GS_Drag_Mating);
@@ -330,6 +516,7 @@ void GameState::DumpGamestate(std::wstring wstrName)
         out << "~d 0" << std::endl;
     }
 
+    out << "~s " << (m_autoSnap ? 1 : 0) << '\n';
     // Legacy saves used physical screen pixels, with an implicit (0,0) origin.
     const auto &layout = RENDER.GetLayout();
     out << "~o " << layout.VirtualLeft() << " " << layout.VirtualTop() << '\n';
@@ -401,6 +588,7 @@ bool GameState::ReadGamestate(std::wstring wstrName,
         return false;
     }
 
+    m_autoSnap = true; // Older saves predate the auto-snap option.
     LayoutPoint savedOrigin{};
     while (in.peek() == '~')
     {
@@ -419,6 +607,8 @@ bool GameState::ReadGamestate(std::wstring wstrName,
         {
             PHYSICS.ChangeGravity(value != 0 ? -10.0f : 0.0f);
         }
+        else if (setting == 's')
+            m_autoSnap = value != 0;
         else if (setting == 'd')
         {
             PHYSICS.SetDebugRender(value != 0);
@@ -505,12 +695,74 @@ Blok *GameState::MateSearch(Blok *poBlok)
             m_poMovingMate = poBlok;
             m_poStaticMate = m_vpoBloks[i];
 
-            m_poStaticMate->SetStatic(true);
 
             return m_vpoBloks[i];
         }
     }
     return NULL;
+}
+
+bool GameState::PendingSnapFits(const MonitorLayout &layout) const
+{
+    m_poMovingMate->SetMarks(1);
+    m_poStaticMate->SetMarks(3);
+    bool fits = SnapCellsAreFree(layout);
+    m_poStaticMate->SetMarks(0);
+    m_poMovingMate->SetMarks(0);
+    return fits;
+}
+
+// Express both constructions on one grid with the fixed connector at (0,0).
+// Both the placement check and the actual links must use this same grid.
+LayoutPoint GameState::SnapCell(const Blok &brick, bool moving) const
+{
+    const Blok *origin = moving ? m_poMovingMate : m_poStaticMate;
+    BrickSize size = origin->Size();
+    LayoutPoint cell{static_cast<int>(std::lround(
+                         double(brick.GetX() - origin->GetX()) / size.width)),
+                     static_cast<int>(std::lround(
+                         double(brick.GetY() - origin->GetY()) / size.height))};
+    if (moving)
+        cell.y += m_poMovingMate->GetY() > m_poStaticMate->GetY() ? 1 : -1;
+    return cell;
+}
+
+bool GameState::SnapCellsAreFree(const MonitorLayout &layout) const
+{
+    using Cell = std::pair<int, int>;
+    std::set<Cell> occupied;
+    const BrickSize size = m_poStaticMate->Size();
+    const int trim = size.width / 2 - 1;
+    for (const Blok *brick : m_vpoBloks)
+    {
+        const bool moving = brick->GetMark() == 1;
+        if (!moving && brick->GetMark() != 3)
+            continue;
+        LayoutPoint cell = SnapCell(*brick, moving);
+        if (!occupied.emplace(cell.x, cell.y).second)
+            return false;
+
+        // Check both halves on the final grid. Gravity can already have
+        // pushed a foot of the stationary half into the taskbar.
+        int x = m_poStaticMate->GetX() + cell.x * size.width;
+        int y = m_poStaticMate->GetY() + cell.y * size.height;
+        MonitorRect face{x, y, x + size.width, y + size.height};
+        if (!SnapBodyFits(layout, face, trim))
+            return false;
+        if (!moving)
+            continue;
+        for (const Blok *other : m_vpoBloks)
+        {
+            if (other->GetMark() != 0)
+                continue;
+            if (face.left < other->GetX() + other->Size().width &&
+                face.right > other->GetX() &&
+                face.top < other->GetY() + other->Size().height &&
+                face.bottom > other->GetY())
+                return false;
+        }
+    }
+    return true;
 }
 
 void GameState::PrepareDrawOrder()
@@ -566,8 +818,8 @@ void GameState::AdjustToDisplays(const MonitorLayout &layout, int dx, int dy,
         {
             Blok *brick = m_drawOrder[i];
             visible = layout.MonitorIndexAtVirtual(
-                          brick->GetX() + dx + BLOK_WIDTH / 2,
-                          brick->GetY() + dy + BLOK_HEIGHT / 2) >= 0;
+                          brick->GetX() + dx + brick->Size().width / 2,
+                          brick->GetY() + dy + brick->Size().height / 2) >= 0;
         }
         int moveX = dx;
         int moveY = dy;
@@ -575,14 +827,20 @@ void GameState::AdjustToDisplays(const MonitorLayout &layout, int dx, int dy,
         {
             Blok *anchor = m_drawOrder[first];
             LayoutPoint at{anchor->GetX() + dx, anchor->GetY() + dy};
-            LayoutPoint recovered =
-                layout.NearestPlacement(at, BLOK_WIDTH, BLOK_HEIGHT);
+            LayoutPoint recovered = layout.NearestPlacement(
+                at, anchor->Size().width, anchor->Size().height);
             moveX += recovered.x - at.x;
             moveY += recovered.y - at.y;
         }
         for (size_t i = first; i < end; ++i)
             m_drawOrder[i]->ShiftDesktopPosition(moveX, moveY, heightChange,
                                                  shiftedBodies);
+        Blok *anchor = m_drawOrder[first];
+        BrickSize size = layout.BrickSizeAt({anchor->GetX(), anchor->GetY()},
+                                            anchor->Size());
+        if (!(size == anchor->Size()))
+            anchor->ResizeConstruction(size);
+        FitBricks(layout, m_drawOrder.begin() + first, m_drawOrder.begin() + end);
         first = end;
     }
 }
@@ -595,13 +853,4 @@ void GameState::CancelDrag()
     SetState(GS_Static);
     m_poMovingMate = nullptr;
     RENDER.m_bRight = false;
-}
-
-void GameState::ResetPhysics()
-{
-    for (unsigned int i = 0; i < m_vpoBloks.size(); i++)
-    {
-        m_vpoBloks[i]->SetStatic(true);
-        m_vpoBloks[i]->SetStatic(false);
-    }
 }

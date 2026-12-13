@@ -1,8 +1,18 @@
-# Blokaroka 1.1.1
+# Blokaroka 1.2.0
 
 Blokaroka puts a box of virtual bricks on your Windows desktop. Drag with the
 left mouse button to build, use the right button to split constructions, and
 press Escape to save your layout and quit.
+
+## What’s new in 1.2.0
+
+- Click the Blokaroka taskbar button to open the controls. Press Escape while the menu is open to dismiss it.
+- Bricks follow each monitor’s Windows display scale. At 200%, a 15 × 18 pixel face becomes 30 × 36. Drag a construction onto another monitor and all its bricks resize together.
+- Align two bricks and push to connect them. With **Auto-snap on impact or when stacked** enabled in the controls menu, a fast stud-first impact or a settled tower under gravity also connects them. Turn it off for manual snapping only. The game saves your choice.
+- Collisions follow the faces, sides, and studs. Dragged bricks push against piles, and a connection is skipped if it would put two bricks in the same spot.
+- Gravity snaps check both constructions against the work area, including the slanted ends of bricks at a step between taskbars. New bricks also start inside the primary monitor’s work area.
+- A moving brick rebounds from the outer edges of the desktop. With gravity off, loose bricks lose about half their speed each second and coast to rest.
+- A drag keeps the point you grabbed under the cursor, including through quick turns. Walls and other bricks still block the path. The physics outline and artwork use the same simulation step.
 
 ## What’s new in 1.1.1
 
@@ -27,7 +37,7 @@ If the project catches on, hopefully we can work together to make it a popular a
 
 ![Screenshot on Windows 10](https://raw.githubusercontent.com/michaelplzno/DesktopBricks/master/Blokaroka.PNG)
 
-Hit the ESC key to terminate the program, or right click the icon in the start bar and hit CLOSE, or now there is a System Tray icon that when right clicked creates a menu that allows you to change your blok colors or exit. The app is designed to appear on top of the Windows UI, so it has no window frame or X in the corner to close it. 
+Click the Blokaroka taskbar button to change brick colors, adjust gravity, save or load a layout, or exit. Escape closes the menu. During play, Escape saves your layout and quits.
 
 When the program is working correctly it will spawn a bunch of little bricks on the desktop you can play with virtually by dragging them and connecting them. Also it will save the layout of the bricks into a gamestate so if you run it again your setup will be reloaded. 
 
@@ -54,15 +64,15 @@ Small fixes to brick attaching.
 
 ## Finding your way around the code
 
-Start in `src/Blokaroka.cpp`. The loop in `WinMain` reads desktop input, updates
-the bricks, steps Box2D, and presents one transparent frame over the desktop.
+Start in `src/Blokaroka.cpp`. The loop in `WinMain` reads desktop input, steps
+Box2D, copies the new positions to the bricks, and presents one transparent frame over the desktop.
 
 | If you want to change a feature | Start here |
 | --- | --- |
 | How dragging, snapping, and splitting work | `src/GameState.cpp` coordinates the interaction. `src/Blok.cpp` maintains the links to neighboring bricks. |
 | Gravity or the borders of the desktop | `src/Physics.cpp` creates the Box2D world and its boundaries. A connected construction shares one body, with one shape per brick. |
 | The look of a brick | `Blok::DrawBlok` draws the face, edges, and stud. `Renderer::SetPixel` handles transparency and overlap. |
-| Mouse input, the tray menu, or the overlay window | `src/Renderer.cpp` translates Windows events into game actions and sends the finished bitmap to Windows. |
+| Mouse input, the controls menu, or the overlay window | `src/Renderer.cpp` translates Windows events into game actions and sends the finished bitmap to Windows. |
 | Which parts of a layout survive a restart | `GameState::DumpGamestate` writes brick positions, colors, and neighbor indices. `ReadGamestate` reconnects the bricks when the file is opened. |
 
 Two coordinate systems meet here. Windows counts pixels downward from the top
@@ -88,14 +98,14 @@ previous Store submission, with the fourth component set to zero.
 
 ```powershell
 .\packaging\Build-Msix.ps1 -IdentityName $identityName -Publisher $publisher `
-    -PublisherDisplayName $publisherDisplayName -Version 1.1.1.0
+    -PublisherDisplayName $publisherDisplayName -Version 1.2.0.0
 ```
 
 Upload the resulting Store-identity MSIX in the submission's **Packages**
 section. Microsoft signs it during submission. For certification notes,
 Blokaroka uses `runFullTrust` for its native Win32 desktop overlay, mouse
 interaction, Escape-to-exit keyboard hook, and notification-area menu.
-For a packaged smoke test, drag and connect bricks, exit from the tray, and
+For a packaged smoke test, drag and connect bricks, exit from the controls menu, and
 relaunch to verify the layout. [Microsoft Store signing guidance](https://learn.microsoft.com/en-us/windows/msix/package/sign-msix-package-guide)
 # -1- Install Required Tools
 1. **Install VSCode**  

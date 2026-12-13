@@ -7,6 +7,7 @@
 #include <cstddef>
 
 #include "Blokaroka.h"
+#include "MonitorLayout.h"
 
 class Blok
 {
@@ -17,14 +18,23 @@ class Blok
           m_poBottom(NULL), m_fBottomWeightHeld(-1.0f), m_fTopWeightHeld(-1.0f),
           m_iDistance(-1), m_iRenderState(BRS_SOLID), m_fBlockWeight(0),
           m_poTopDesiredMate(NULL), m_poBottomDesiredMate(NULL), m_iGroup(0),
-          m_physicsBodyId(), m_bMateEnabled(false), m_width(15),
-          m_height(18) {};
+          m_physicsBodyId(), m_bMateEnabled(false),
+          m_width(BrickSize::baseWidth), m_height(BrickSize::baseHeight) {};
 
-    // Getters and setters for width and height
-    int GetWidth();
-    int GetHeight();
-    void SetWidth(int newWidth);
-    void SetHeight(int newHeight);
+    BrickSize Size() const
+    {
+        return m_size;
+    }
+    void SetPopWidth(int referenceWidth);
+    void ResizeConstruction(BrickSize size);
+    bool IsBodyAnchor() const;
+    b2BodyId Body() const
+    {
+        return m_physicsBodyId;
+    }
+    bool PrepareSnap(Blok *target, const MonitorLayout &layout);
+    void SetConstructionDamping(float damping);
+    LayoutPoint BodyAnchor() const;
     // Blok Render states:
     enum
     {
@@ -53,7 +63,7 @@ class Blok
     bool CanMateWithBlok(
         Blok *poOther); // Tests the size of the gap between this Blok and
                         // poOther to see if a connection can be made.
-    Blok *FindMate();   // Recursively iterates over this structure to look for
+    Blok *FindMate(const MonitorLayout &layout);   // Recursively iterates over this structure to look for
                         // any potential Blok that this Blok can connect to.
     void Mate(); // Connect this Blok with the stored m_poTopDesiredMate or
                  // m_poBottomDesiredMate
@@ -149,7 +159,7 @@ class Blok
     {
         return m_iGroup;
     };
-    int GetMark()
+    int GetMark() const
     {
         return m_iMark;
     };
@@ -179,7 +189,7 @@ class Blok
     };
 
     bool PhysicsInited();
-    void InitPhysics(b2BodyId body, float offsetX = 0, float offsetY = 0);
+    void InitPhysics(b2BodyId body);
     void ClearPhysics(std::set<b2BodyId> *pBodies);
     void SetPosFromPhysics();
     void ShiftDesktopPosition(int dx, int dy, int heightChange,
@@ -196,6 +206,9 @@ class Blok
     size_t LayoutGroup(int group);
 
   private:
+    void ResizeNeighbors(BrickSize size, int x, int y);
+    b2Polygon CollisionPolygon() const;
+    void InitNeighborShapes(b2BodyId body, b2Vec2 offset);
     void RecursiveFixNeighbors(int x, int y);
     bool RecursiveIntersectsAnyBlok();
     void ClearMates();
@@ -224,7 +237,8 @@ class Blok
     int m_iRenderX,
         m_iRenderY; // Display position used to line up Bloks to show potential
                     // connections.
-    int m_width, m_height; // width and height used for bloks popping
+    BrickSize m_size;      // Resting size shared by the whole construction.
+    int m_width, m_height; // Artwork size during the startup animation.
     int m_iMark; // This is used for recursion in various ways, usually it
                  // stores if this Blok has been visited.
 

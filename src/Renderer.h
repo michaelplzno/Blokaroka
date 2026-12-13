@@ -16,8 +16,6 @@
 #include "Blokaroka.h"
 #include "MonitorLayout.h"
 
-const UINT WM_TRAY = WM_USER + 1;
-
 /* Generic wrapper around a DIB with a 32-bit color depth. */
 typedef struct
 {
@@ -112,8 +110,6 @@ class Renderer
     // Windows message handling and instance handles.
     HINSTANCE m_hInstance;
     HWND hWnd;
-    NOTIFYICONDATA m_tnd;
-    HMENU m_hPopupMenu;
 
     bool m_bRight;
 
@@ -128,6 +124,7 @@ class Renderer
     int m_Width;  // Size of the window.
     int m_Height; // Size of the window.
 
+    HWND m_controls = nullptr; // Owns the single taskbar button.
     bool ConfigureDisplays();
     bool m_displayChanged = false;
     MonitorLayout m_layout;
