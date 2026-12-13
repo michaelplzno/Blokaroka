@@ -26,9 +26,10 @@
 
 #include "resource.h"
 
-#define WINVER 0x0600
+// The desktop manifest requests per-monitor DPI awareness before WinMain.
+#define WINVER 0x0A00
 #undef _WIN32_WINNT
-#define _WIN32_WINNT 0x0600
+#define _WIN32_WINNT 0x0A00
 
 #define WM_TRAY_MESSAGE (WM_USER + 1)
 

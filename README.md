@@ -1,4 +1,21 @@
-# Current Build v0.2.02 Downloadable Here: [Blokaroka](https://blokaroka.com)
+# Blokaroka 1.1.0
+
+Blokaroka puts a box of virtual bricks on your Windows desktop. Drag with the
+left mouse button to build, use the right button to split constructions, and
+press Escape to save your layout and quit.
+
+## What’s new in 1.1.0
+
+- Build across monitors, including displays with different scaling or a negative desktop origin. A saved construction stays on a connected display. If its display disappears, the game brings it back into reach.
+- Move the pointer over a brick without sending hover events to the window beneath it. A drag follows the pointer across monitor boundaries.
+- The renderer groups connected bricks in a single traversal and fills each row of pixels in order. The developer guide below explains how the scene, physics, and overlay fit together.
+- Windows builds now include tests for display layouts, scene recovery, and mouse input, and the packaging script can build an x86 MSIX.
+
+This is the source release. Build it with the [compiling guide](#compiling-guide).
+Earlier downloadable builds are available from the [project website](https://blokaroka.com).
+
+## About the project
+
 One of my first projects: an attempt to make bricks appear on top of the UI in Windows. This will help you pass the time while your program compiles in the background, or if you are at work and need to keep your brain active during a dull stretch. Playing with blocks improves creativity and dynamic thinking, so having this app running might even make you more effective at work, or help you cut your stress!
 
 If the project catches on, hopefully we can work together to make it a popular app.
@@ -35,7 +52,7 @@ Small fixes to brick attaching.
 Start in `src/Blokaroka.cpp`. The loop in `WinMain` reads desktop input, updates
 the bricks, steps Box2D, and presents one transparent frame over the desktop.
 
-| If you want to changeâ€¦ | Start here |
+| If you want to change a feature | Start here |
 | --- | --- |
 | How dragging, snapping, and splitting work | `src/GameState.cpp` coordinates the interaction. `src/Blok.cpp` maintains the links to neighboring bricks. |
 | Gravity or the borders of the desktop | `src/Physics.cpp` creates the Box2D world and its boundaries. A connected construction shares one body, with one shape per brick. |
@@ -61,13 +78,12 @@ validates and packs it into an MSIX under `AppPackages/`.
 .\packaging\Build-Msix.ps1 -Preview
 ```
 
-For a submission, use the three values from **Partner Center â†’ Blokaroka â†’
-Product management â†’ Product identity**. Supply a version higher than the
+For a submission, use the three values from **Product identity** under **Product management** in Partner Center. Supply a version higher than the
 previous Store submission, with the fourth component set to zero.
 
 ```powershell
 .\packaging\Build-Msix.ps1 -IdentityName $identityName -Publisher $publisher `
-    -PublisherDisplayName $publisherDisplayName -Version 1.0.0.0
+    -PublisherDisplayName $publisherDisplayName -Version 1.1.0.0
 ```
 
 Upload the resulting Store-identity MSIX in the submission's **Packages**
@@ -168,7 +184,8 @@ git submodule update --init --recursive
    Alternatively, you can build the project manually from the terminal.
 ```
 cmake -S . -B build -G "Visual Studio 17 2022" -A Win32
-cmake --build build --config Debug --target Blokaroka
+cmake --build build --config Debug
+ctest --test-dir build -C Debug --output-on-failure
 ```
 
 # -8- Run the Application

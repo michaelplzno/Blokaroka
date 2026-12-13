@@ -4,6 +4,7 @@
 #define __PHYSICS_H__
 
 #include "Blokaroka.h"
+#include "MonitorLayout.h"
 #include <box2d/box2d.h>
 
 // Define the comparison operator for b2BodyId
@@ -28,6 +29,10 @@ class Physics
     void Init();   // Create the physics world.
     void Update(); // Step the physics world.
     void Draw();   // Draw the physics debug visuals.
+
+    // (Re)create the static boundary walls from the outside of the
+    // monitor union. Called at startup and after a display change.
+    void RebuildWalls(const MonitorLayout &layout);
 
     b2BodyId GenerateBody();
     void DestroyBody(b2BodyId body);
@@ -66,6 +71,7 @@ class Physics
 
   private:
     b2WorldId m_worldId;
+    std::vector<b2BodyId> m_wallBodies;
     b2JointId m_mouseJoint;
     b2DebugDraw m_debugDraw;
     b2BodyId m_groundBody;

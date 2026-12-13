@@ -1766,6 +1766,25 @@ void Blok::ClearPhysics(std::set<b2BodyId> *pBodies)
     }
 }
 
+void Blok::ShiftDesktopPosition(int dx, int dy, int heightChange,
+                                std::set<b2BodyId> &shiftedBodies)
+{
+    m_iX += dx;
+    m_iY += dy;
+    m_iRenderX += dx;
+    m_iRenderY += dy;
+    // The physics origin is at the bottom. Every brick has its own pixel
+    // position, but attached bricks move their shared Box2D body only once.
+    if (PhysicsInited() && shiftedBodies.insert(m_physicsBodyId).second)
+    {
+        b2Vec2 position = b2Body_GetPosition(m_physicsBodyId);
+        position.x += dx * PIXELS_TO_PHYSICS;
+        position.y += (heightChange - dy) * PIXELS_TO_PHYSICS;
+        b2Body_SetTransform(m_physicsBodyId, position,
+                            b2Body_GetRotation(m_physicsBodyId));
+    }
+}
+
 void Blok::SetPosFromPhysics()
 {
     if (PhysicsEnabled() && !IsMateEnabled())

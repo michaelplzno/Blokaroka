@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Blokaroka LANGUAGES CXX)
+project(Blokaroka VERSION 1.1.0 LANGUAGES CXX)
 
 # Box2D uses the static MSVC runtime. Choose the same default for the game
 # so both sides of the library boundary use the same allocator.
@@ -10,18 +10,34 @@ add_subdirectory(extern/box2d)
 
 # Keep the executable in the top-level build directory for the VS Code
 # launch configurations and the Microsoft Store packaging script.
-add_executable(Blokaroka WIN32
-    src/Blokaroka.cpp
+add_library(blokaroka_engine STATIC
     src/Blok.cpp
     src/GameState.cpp
     src/Physics.cpp
     src/Renderer.cpp
-    src/resource.rc
+    src/MonitorLayout.cpp
 )
-target_link_libraries(Blokaroka PRIVATE box2d)
+target_link_libraries(blokaroka_engine PUBLIC box2d)
+add_executable(Blokaroka WIN32 src/Blokaroka.cpp src/app.manifest src/resource.rc)
+target_link_libraries(Blokaroka PRIVATE blokaroka_engine)
 if(MSVC)
+    target_compile_options(blokaroka_engine PRIVATE $<$<CONFIG:Release>:/fp:fast>)
     target_compile_options(Blokaroka PRIVATE $<$<CONFIG:Release>:/fp:fast>)
     target_link_options(Blokaroka PRIVATE /ENTRY:WinMainCRTStartup)
+endif()
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(monitor_layout_test tests/monitor_layout_test.cpp)
+    target_link_libraries(monitor_layout_test PRIVATE blokaroka_engine)
+    add_test(NAME monitor_layout COMMAND monitor_layout_test)
+    add_executable(desktop_scene_test tests/desktop_scene_test.cpp)
+    target_link_libraries(desktop_scene_test PRIVATE blokaroka_engine)
+    add_test(NAME desktop_scene COMMAND desktop_scene_test)
+    add_executable(desktop_input_test tests/desktop_input_test.cpp src/app.manifest src/resource.rc)
+    target_link_libraries(desktop_input_test PRIVATE blokaroka_engine)
+    add_test(NAME desktop_input COMMAND desktop_input_test)
+    set_tests_properties(desktop_input PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
 endif()
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT Blokaroka)
 

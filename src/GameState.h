@@ -13,6 +13,7 @@
 #define __GameState_H__
 
 #include "Blokaroka.h"
+#include "MonitorLayout.h"
 #include <map>
 #include <string>
 
@@ -86,7 +87,9 @@ class GameState
 
     void DumpGamestate(
         std::wstring cstrName); // Write the current gamestate to a file.
-    bool ReadGamestate(std::wstring cstrName); // Read a gamestate from a file.
+    bool ReadGamestate(
+        std::wstring cstrName,
+        const MonitorLayout &layout); // Read a gamestate from a file.
 
     void SetColorsForMenu(
         int menu); // Reset blok colors based on which menu ID is chosen.
@@ -107,12 +110,17 @@ class GameState
     }
 
     void ResetPhysics();
+    void CancelDrag();
+    void AdjustToDisplays(const MonitorLayout &layout, int dx, int dy,
+                          int heightChange);
 
     Blok *MateSearch(Blok *poBlok);
 
     std::vector<Blok *> m_vpoBloks; // List of all Bloks in the game.
 
   private:
+    void PrepareDrawOrder();
+
     // Scratch space reused between frames as bricks are joined and split.
     std::vector<size_t> m_groupWriteOffsets;
     std::vector<Blok *> m_drawOrder;

@@ -14,6 +14,7 @@
 
 #define CLEAR_COLOR RGB(255, 0, 255)
 #include "Blokaroka.h"
+#include "MonitorLayout.h"
 
 const UINT WM_TRAY = WM_USER + 1;
 
@@ -86,6 +87,14 @@ class Renderer
     void RenderFrame();
     void PresentFrame();
     void HandleWindows();
+    void RequestDisplayRefresh()
+    {
+        m_displayChanged = true;
+    }
+    const MonitorLayout &GetLayout() const
+    {
+        return m_layout;
+    }
 
     void ShowInfoMessage(const char *format, ...);
 
@@ -119,6 +128,10 @@ class Renderer
     int m_Width;  // Size of the window.
     int m_Height; // Size of the window.
 
+    bool ConfigureDisplays();
+    bool m_displayChanged = false;
+    MonitorLayout m_layout;
+    std::vector<HWND> m_windows;
     Image m_Image{};
 
     // With the ZBuffer we can handle blocks that overlap more correctly.

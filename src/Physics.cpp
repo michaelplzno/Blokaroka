@@ -95,90 +95,75 @@ void Physics::Init()
     m_debugDraw.DrawSolidPolygon = DrawSolidPolygon;
     m_debugDraw.DrawSegment = DrawSegment;
 
-    // Bottom Edge. Move this edge up by the number of pixels the start menu is.
+    // Ground body the mouse joint is anchored to. It has no shape; the
+    // visible boundary walls are built by RebuildWalls() below.
     {
-        // Get the height of the taskbar
-        RECT taskbarRect;
-        HWND taskbar = FindWindowW(L"Shell_TrayWnd", NULL);
-        int taskbarHeight = 0;
-        if (taskbar && GetWindowRect(taskbar, &taskbarRect))
+        b2BodyDef bd = b2DefaultBodyDef();
+        bd.type = b2_staticBody;
+        m_groundBody = b2CreateBody(m_worldId, &bd);
+    }
+
+    RebuildWalls(RENDER.GetLayout());
+}
+
+void Physics::RebuildWalls(const MonitorLayout &layout)
+{
+    for (size_t i = 0; i < m_wallBodies.size(); i++)
+    {
+        b2DestroyBody(m_wallBodies[i]);
+    }
+    m_wallBodies.clear();
+
+    if (m_worldId.index1 == 0 || layout.Empty())
+    {
+        return;
+    }
+
+    // Match the half-thickness the old single-rectangle walls used.
+    const float halfThick = 2.0f;
+    const float virtualHeight = (float)layout.VirtualHeight();
+
+    std::vector<WallSegment> walls = layout.ExteriorWalls();
+    for (size_t i = 0; i < walls.size(); i++)
+    {
+        const WallSegment &wall = walls[i];
+
+        b2BodyDef bd = b2DefaultBodyDef();
+        bd.type = b2_staticBody;
+
+        b2BodyId bodyId = b2CreateBody(m_worldId, &bd);
+
+        b2ShapeDef shapeDef = b2DefaultShapeDef();
+        shapeDef.density = 1.0f;
+        shapeDef.friction = 0.3f;
+
+        b2Vec2 pos;
+        b2Polygon shape;
+        if (wall.horizontal)
         {
-            taskbarHeight = taskbarRect.bottom - taskbarRect.top;
+            // Face sits on the wall line; centre is offset outward.
+            float faceY =
+                (virtualHeight - (float)wall.fixed) * PIXELS_TO_PHYSICS;
+            pos.y = faceY - (float)wall.outward * halfThick;
+            pos.x = ((wall.from + wall.to) * .5f) * PIXELS_TO_PHYSICS;
+            float halfLength =
+                ((wall.to - wall.from) * .5f) * PIXELS_TO_PHYSICS + halfThick;
+            shape = b2MakeBox(halfLength, halfThick);
         }
-        float taskbarHeightPhysics = taskbarHeight * PIXELS_TO_PHYSICS;
+        else
+        {
+            float faceX = (float)wall.fixed * PIXELS_TO_PHYSICS;
+            pos.x = faceX + (float)wall.outward * halfThick;
+            pos.y = (virtualHeight - (wall.from + wall.to) * .5f) *
+                    PIXELS_TO_PHYSICS;
+            float halfLength =
+                ((wall.to - wall.from) * .5f) * PIXELS_TO_PHYSICS + halfThick;
+            shape = b2MakeBox(halfThick, halfLength);
+        }
 
-        b2BodyDef bd = b2DefaultBodyDef();
-        bd.type = b2_staticBody;
-
-        b2Polygon shape =
-            b2MakeBox((RENDER.GetWidth() * .55f) * PIXELS_TO_PHYSICS, 2);
-
-        b2ShapeDef shapeDef = b2DefaultShapeDef();
-        shapeDef.density = 1.0f;
-        shapeDef.friction = 0.3f;
-
-        // Set the ground body for the mouse joint.
-        b2BodyId bodyId = m_groundBody = b2CreateBody(m_worldId, &bd);
-        b2ShapeId shapeId = b2CreatePolygonShape(bodyId, &shapeDef, &shape);
-        b2Vec2 pos = {RENDER.GetWidth() * .5f * PIXELS_TO_PHYSICS,
-                      -2 + taskbarHeightPhysics};
+        b2CreatePolygonShape(bodyId, &shapeDef, &shape);
         b2Body_SetTransform(bodyId, pos, b2Rot_identity);
-    }
-
-    // Top Edge.
-    {
-        b2BodyDef bd = b2DefaultBodyDef();
-        bd.type = b2_staticBody;
-
-        b2Polygon shape =
-            b2MakeBox((RENDER.GetWidth() * .55f) * PIXELS_TO_PHYSICS, 2);
-
-        b2ShapeDef shapeDef = b2DefaultShapeDef();
-        shapeDef.density = 1.0f;
-        shapeDef.friction = 0.3f;
-
-        b2BodyId bodyId = b2CreateBody(m_worldId, &bd);
-        b2ShapeId shapeId = b2CreatePolygonShape(bodyId, &shapeDef, &shape);
-        b2Vec2 pos = {RENDER.GetWidth() * .5f * PIXELS_TO_PHYSICS,
-                      RENDER.GetHeight() * PIXELS_TO_PHYSICS + 2};
-        b2Body_SetTransform(bodyId, pos, b2Rot_identity);
-    }
-
-    // Left Edge.
-    {
-        b2BodyDef bd = b2DefaultBodyDef();
-        bd.type = b2_staticBody;
-
-        b2Polygon shape =
-            b2MakeBox(2, (RENDER.GetHeight() * .55f) * PIXELS_TO_PHYSICS);
-
-        b2ShapeDef shapeDef = b2DefaultShapeDef();
-        shapeDef.density = 1.0f;
-        shapeDef.friction = 0.3f;
-
-        b2BodyId bodyId = b2CreateBody(m_worldId, &bd);
-        b2ShapeId shapeId = b2CreatePolygonShape(bodyId, &shapeDef, &shape);
-        b2Vec2 pos = {-2, RENDER.GetHeight() * .5f * PIXELS_TO_PHYSICS};
-        b2Body_SetTransform(bodyId, pos, b2Rot_identity);
-    }
-
-    // Right Edge.
-    {
-        b2BodyDef bd = b2DefaultBodyDef();
-        bd.type = b2_staticBody;
-
-        b2Polygon shape =
-            b2MakeBox(2, (RENDER.GetHeight() * .55f) * PIXELS_TO_PHYSICS);
-
-        b2ShapeDef shapeDef = b2DefaultShapeDef();
-        shapeDef.density = 1.0f;
-        shapeDef.friction = 0.3f;
-
-        b2BodyId bodyId = b2CreateBody(m_worldId, &bd);
-        b2ShapeId shapeId = b2CreatePolygonShape(bodyId, &shapeDef, &shape);
-        b2Vec2 pos = {RENDER.GetWidth() * PIXELS_TO_PHYSICS + 2,
-                      RENDER.GetHeight() * .5f * PIXELS_TO_PHYSICS};
-        b2Body_SetTransform(bodyId, pos, b2Rot_identity);
+        m_wallBodies.push_back(bodyId);
     }
 }
 

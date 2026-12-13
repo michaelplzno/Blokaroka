@@ -2,6 +2,67 @@
 #include <algorithm>
 #include <cstring>
 
+namespace
+{
+
+typedef BOOL(WINAPI *PFN_SetProcessDpiAwarenessContext)(void *);
+typedef HRESULT(WINAPI *PFN_GetDpiForMonitor)(HMONITOR, int, UINT *, UINT *);
+
+PFN_GetDpiForMonitor ResolveGetDpiForMonitor()
+{
+    static PFN_GetDpiForMonitor fn = []() -> PFN_GetDpiForMonitor {
+        HMODULE shcore = LoadLibraryW(L"Shcore.dll");
+        if (!shcore)
+        {
+            return NULL;
+        }
+        return (PFN_GetDpiForMonitor)GetProcAddress(shcore, "GetDpiForMonitor");
+    }();
+    return fn;
+}
+
+BOOL CALLBACK MonitorEnumProc(HMONITOR hMonitor, HDC hdcMonitor,
+                              LPRECT lprcMonitor, LPARAM dwData)
+{
+    std::vector<MonitorInfo> *monitors = (std::vector<MonitorInfo> *)dwData;
+
+    MONITORINFOEXW info;
+    memset(&info, 0, sizeof(info));
+    info.cbSize = sizeof(info);
+    if (!GetMonitorInfoW(hMonitor, &info))
+    {
+        return TRUE;
+    }
+
+    MonitorInfo monitor;
+    monitor.bounds.left = info.rcMonitor.left;
+    monitor.bounds.top = info.rcMonitor.top;
+    monitor.bounds.right = info.rcMonitor.right;
+    monitor.bounds.bottom = info.rcMonitor.bottom;
+    monitor.work.left = info.rcWork.left;
+    monitor.work.top = info.rcWork.top;
+    monitor.work.right = info.rcWork.right;
+    monitor.work.bottom = info.rcWork.bottom;
+    monitor.primary = (info.dwFlags & MONITORINFOF_PRIMARY) != 0;
+
+    // Effective DPI (MDT_EFFECTIVE_DPI == 0), resolved at runtime so
+    // the app still loads on Windows versions predating Shcore.dll.
+    PFN_GetDpiForMonitor getDpi = ResolveGetDpiForMonitor();
+    UINT dpiX = 96;
+    UINT dpiY = 96;
+    if (getDpi && SUCCEEDED(getDpi(hMonitor, 0, &dpiX, &dpiY)) && dpiX > 0 &&
+        dpiY > 0)
+    {
+        monitor.dpiX = (int)dpiX;
+        monitor.dpiY = (int)dpiY;
+    }
+
+    monitors->push_back(monitor);
+    return TRUE;
+}
+
+} // namespace
+
 b2Vec2 Renderer::Pixel::ToPhysics()
 {
     b2Vec2 ret;
@@ -21,165 +82,64 @@ void Renderer::Pixel::SetFromPhysics(b2Vec2 physicsPoint)
     m_iY = RENDER.GetHeight() - (int)(physicsPoint.y * PHYSICS_TO_PIXELS);
 }
 
-typedef LRESULT(__cdecl *hookFunc)(HWND, HWND);
-
-// Called every time the mouse is changed, moved or clicked.
-LRESULT CALLBACK MouseHookWndProc(int nCode, WPARAM wParam, LPARAM lParam)
+// Windows hit-tests the alpha channel of each layered window. A visible brick
+// receives ordinary mouse messages. Transparent desktop pixels pass straight
+// through. Capture keeps an active drag working across brick and monitor edges.
+static void HandleBrickMouse(HWND window, UINT message, LPARAM position)
 {
-    if (wParam == WM_LBUTTONUP) // Left mouse button up
+    POINT screen{GET_X_LPARAM(position), GET_Y_LPARAM(position)};
+    ClientToScreen(window, &screen);
+    LayoutPoint at = RENDER.GetLayout().ScreenToVirtual(screen.x, screen.y);
+    Renderer::Pixel pixel(at.x, at.y);
+
+    if (message == WM_MOUSEMOVE)
     {
-        PHYSICS.OnMouseUp();
-
-        if (GAMESTATE.GetState() == GameState::GS_Drag_Free)
+        if (GetCapture() == window &&
+            GAMESTATE.GetState() != GameState::GS_Static)
         {
-            GAMESTATE.SetState(GameState::GS_Static);
-            return 1;
+            PHYSICS.OnMouseMove(pixel.ToPhysics());
+            GAMESTATE.MoveSelected(at.x, at.y, at.x - RENDER.m_iLastMouseX,
+                                   at.y - RENDER.m_iLastMouseY);
         }
-
-        if (GAMESTATE.GetState() == GameState::GS_Drag_Mating)
-        {
-            GAMESTATE.SetState(GameState::GS_Static);
-            return 1;
-        }
-        return 0;
     }
-    else if (wParam == WM_RBUTTONUP) // Right mouse button up
+    else if (message == WM_LBUTTONUP || message == WM_RBUTTONUP)
     {
-        PHYSICS.OnMouseUp();
-
-        if (GAMESTATE.GetState() != GameState::GS_Static)
+        if (GetCapture() == window &&
+            (message == WM_RBUTTONUP) == RENDER.m_bRight)
         {
+            PHYSICS.OnMouseUp();
+            GAMESTATE.SetState(GameState::GS_Static);
             RENDER.m_bRight = false;
-            GAMESTATE.SetState(GameState::GS_Static);
-            return 1;
+            ReleaseCapture();
         }
-        if (RENDER.m_bRight)
-        {
-            RENDER.m_bRight = false;
-            return 1;
-        }
-        return 0;
     }
-    else if (wParam == WM_LBUTTONDOWN) // Left mouse button down
+    else if (GAMESTATE.GetState() == GameState::GS_Static)
     {
-
-        MSLLHOOKSTRUCT hook = *(PMSLLHOOKSTRUCT)lParam;
-
-        int xPos = hook.pt.x;
-        int yPos = hook.pt.y;
-
-        tagPOINT result;
-        GetPhysicalCursorPos(&result);
-        xPos = result.x;
-        yPos = result.y;
-
-        Renderer::Pixel p(xPos, yPos);
-
-        PHYSICS.OnMouseMove(p.ToPhysics());
-
-        if (GAMESTATE.GetState() != GameState::GS_Drag_Free)
+        const bool split = message == WM_RBUTTONDOWN;
+        if (split)
         {
-            Renderer::Pixel p(xPos, yPos);
-
-            Blok *poClicked = PHYSICS.OnMouseDown(p.ToPhysics());
-            if (poClicked)
-            {
-                GAMESTATE.SetDragging(poClicked, xPos, yPos);
-                return 1;
-            }
+            Blok *brick = GAMESTATE.GetBlokAt(at.x, at.y);
+            if (!brick)
+                return;
+            if (brick->CanDetachUp())
+                brick->DetachUp();
+            else if (brick->CanDetachDown())
+                brick->DetachDown();
+            GAMESTATE.RegenPhysics();
         }
-        return 0;
+        PHYSICS.OnMouseMove(pixel.ToPhysics());
+        if (Blok *brick = PHYSICS.OnMouseDown(pixel.ToPhysics()))
+        {
+            RENDER.m_bRight = split;
+            if (split)
+                GAMESTATE.SetSplitDragging(brick, at.x, at.y);
+            else
+                GAMESTATE.SetDragging(brick, at.x, at.y);
+            SetCapture(window);
+        }
     }
-    else if (wParam == WM_RBUTTONDOWN) // Right mouse button down
-    {
-        MSLLHOOKSTRUCT hook = *(PMSLLHOOKSTRUCT)lParam;
-        int xPos = hook.pt.x;
-        int yPos = hook.pt.y;
-
-        tagPOINT result;
-        GetPhysicalCursorPos(&result);
-        xPos = result.x;
-        yPos = result.y;
-
-        Renderer::Pixel p(xPos, yPos);
-
-        PHYSICS.OnMouseMove(p.ToPhysics());
-
-        if (GAMESTATE.GetState() != GameState::GS_Drag_Free)
-        {
-            Blok *poClicked = GAMESTATE.GetBlokAt(xPos, yPos);
-            int ret = 0;
-            if (poClicked && poClicked->CanDetachUp())
-            {
-                poClicked->DetachUp();
-
-                ret = 1;
-            }
-            else if (poClicked && poClicked->CanDetachDown())
-            {
-                poClicked->DetachDown();
-
-                ret = 1;
-            }
-            else if (poClicked)
-            {
-                ret = 1;
-            }
-
-            if (ret == 1)
-            {
-                GAMESTATE.RegenPhysics();
-
-                poClicked = PHYSICS.OnMouseDown(p.ToPhysics());
-                if (poClicked)
-                {
-                    GAMESTATE.SetSplitDragging(poClicked, xPos, yPos);
-                    RENDER.m_bRight = true;
-                }
-
-                return 1;
-            }
-        }
-        return 0;
-    }
-    else if (wParam == WM_MOUSEMOVE) // Mouse moved
-    {
-        tagPOINT result;
-        GetPhysicalCursorPos(&result);
-        int xPos = result.x;
-        int yPos = result.y;
-
-        if (GAMESTATE.GetState() == GameState::GS_Drag_Free ||
-            GAMESTATE.GetState() == GameState::GS_Drag_Mating ||
-            GAMESTATE.GetState() == GameState::GS_Drag_Splitting)
-        {
-            MSLLHOOKSTRUCT hook = *(PMSLLHOOKSTRUCT)lParam;
-
-            Renderer::Pixel p(xPos, yPos);
-
-            PHYSICS.OnMouseMove(p.ToPhysics());
-
-            GAMESTATE.MoveSelected(xPos, yPos, xPos - RENDER.m_iLastMouseX,
-                                   yPos - RENDER.m_iLastMouseY);
-        }
-
-        RENDER.m_iLastMouseX = xPos;
-        RENDER.m_iLastMouseY = yPos;
-
-        // Hovering over a blok should not count as hovering over the
-        // windows below it, so their tooltips and hover states must not
-        // trigger. Swallow the move, like clicks on a blok already are.
-        // Moves elsewhere still fall through to the windows below.
-        if (GAMESTATE.GetBlokAt(xPos, yPos) != NULL)
-        {
-            return 1;
-        }
-
-        return 0;
-    }
-
-    // Call next hook
-    return CallNextHookEx(NULL, nCode, wParam, lParam);
+    RENDER.m_iLastMouseX = at.x;
+    RENDER.m_iLastMouseY = at.y;
 }
 
 LRESULT CALLBACK KeyHookWndProc(int nCode, WPARAM wParam, LPARAM lParam)
@@ -240,6 +200,21 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMessage, WPARAM wParam, LPARAM lParam)
     // Switch the windows message to figure out what it is
     switch (uMessage)
     {
+    case WM_MOUSEMOVE:
+    case WM_LBUTTONDOWN:
+    case WM_RBUTTONDOWN:
+    case WM_LBUTTONUP:
+    case WM_RBUTTONUP:
+        HandleBrickMouse(hWnd, uMessage, lParam);
+        return 0;
+    case WM_CAPTURECHANGED:
+        GAMESTATE.CancelDrag();
+        return 0;
+    case WM_DISPLAYCHANGE:
+    case WM_DPICHANGED:
+    case WM_SETTINGCHANGE:
+        RENDER.RequestDisplayRefresh();
+        return 0;
     case WM_COMMAND: // User interacted with popup menu.
     {
         if (wParam == MENU_EXIT)
@@ -340,7 +315,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMessage, WPARAM wParam, LPARAM lParam)
                 std::wstringstream wss;
                 wss << szFile;
                 GAMESTATE.ClearBloks();
-                GAMESTATE.ReadGamestate(wss.str());
+                GAMESTATE.ReadGamestate(wss.str(), RENDER.GetLayout());
 
                 RENDER.RenderFrame();
                 RENDER.PresentFrame();
@@ -451,13 +426,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMessage, WPARAM wParam, LPARAM lParam)
         return 0;
     }
 
-    case WM_DESTROY: // The window is about to be closed
-        PostQuitMessage(0);
-    case WM_CLOSE: {
-        // Our main window is closing.  This means we want our app to exit.
-        g_bIsAppAlive = false;
+    case WM_DESTROY:
+    case WM_CLOSE:
+        if (hWnd == RENDER.hWnd)
+            g_bIsAppAlive = false;
         return 0;
-    }
 
     default: // Some other message
     {
@@ -486,6 +459,11 @@ void Renderer::HandleWindows()
         // Pass the message to WndProc() for processing
         DispatchMessage(&msg);
     }
+    if (m_displayChanged && g_bIsAppAlive)
+    {
+        m_displayChanged = false;
+        ConfigureDisplays();
+    }
 }
 
 void Renderer::RenderFrame(void)
@@ -502,29 +480,100 @@ void Renderer::RenderFrame(void)
 
 void Renderer::PresentFrame()
 {
-
-    HGDIOBJ hPrevObj = NULL;
-    POINT ptDest = {0, 0};
-    POINT ptSrc = {0, 0};
-    SIZE client = {m_Image.width, m_Image.height};
-    BLENDFUNCTION blendFunc = {AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-
-    hPrevObj = SelectObject(m_Image.hdc, m_Image.hBitmap);
-    ClientToScreen(hWnd, &ptDest);
-
-    if (UpdateLayeredWindow(hWnd, nullptr, &ptDest, &client, m_Image.hdc,
-                            &ptSrc, 0, &blendFunc, ULW_ALPHA) == 0)
+    // Draw the virtual desktop once. Each monitor window presents its slice
+    // of the same bitmap, including the two halves of a brick across a seam.
+    HGDIOBJ previous = SelectObject(m_Image.hdc, m_Image.hBitmap);
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+    for (int i = 0; i < m_layout.MonitorCount(); ++i)
     {
-        char buff[300];
-        sprintf_s(buff, 300, "Failed to update window: 0x%x", GetLastError());
+        const auto &bounds = m_layout.Monitor(i).bounds;
+        MonitorRect local = m_layout.VirtualRect(i);
+        POINT dest{bounds.left, bounds.top};
+        POINT source{local.left, local.top};
+        SIZE size{bounds.Width(), bounds.Height()};
+        if (!UpdateLayeredWindow(m_windows[i], nullptr, &dest, &size,
+                                 m_Image.hdc, &source, 0, &blend, ULW_ALPHA))
+            OutputDebugStringW(
+                L"Blokaroka could not present a monitor window.\n");
+    }
+    SelectObject(m_Image.hdc, previous);
+}
 
-        wchar_t wbuff[300];
-        size_t convertedChars = 0;
-        mbstowcs_s(&convertedChars, wbuff, buff, 300);
-        MessageBoxW(NULL, wbuff, L"Error", MB_OK);
+bool Renderer::ConfigureDisplays()
+{
+    std::vector<MonitorInfo> displays;
+    if (!EnumDisplayMonitors(nullptr, nullptr, MonitorEnumProc,
+                             reinterpret_cast<LPARAM>(&displays)) ||
+        displays.empty())
+        return false;
+    MonitorLayout layout;
+    layout.SetMonitors(displays);
+    if (layout == m_layout)
+        return true;
+
+    // Prepare the replacement first so a failed allocation or window creation
+    // leaves the previous desktop usable. Keep the tray-owning HWND throughout.
+    Image bitmap{};
+    if (!ImageCreate(&bitmap, layout.VirtualWidth(), layout.VirtualHeight()))
+        return false;
+    std::vector<unsigned int> depth;
+    try
+    {
+        depth.resize(static_cast<size_t>(bitmap.width) * bitmap.height);
+    }
+    catch (const std::bad_alloc &)
+    {
+        ImageDestroy(&bitmap);
+        return false;
+    }
+    std::vector<HWND> windows;
+    for (int i = 0; i < layout.MonitorCount(); ++i)
+    {
+        HWND window = hWnd;
+        if (i != layout.PrimaryIndex())
+        {
+            window = CreateWindowExW(
+                WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"Blokaroka",
+                L"Blokaroka", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr,
+                m_hInstance, nullptr);
+        }
+        if (!window)
+        {
+            for (HWND created : windows)
+                if (created != hWnd)
+                    DestroyWindow(created);
+            ImageDestroy(&bitmap);
+            return false;
+        }
+        windows.push_back(window);
     }
 
-    SelectObject(m_Image.hdc, hPrevObj);
+    GAMESTATE.CancelDrag();
+    HWND capture = GetCapture();
+    if (std::find(m_windows.begin(), m_windows.end(), capture) !=
+        m_windows.end())
+        ReleaseCapture();
+    for (HWND old : m_windows)
+        if (old != hWnd)
+            DestroyWindow(old);
+    ImageDestroy(&m_Image);
+    m_Image = bitmap;
+    m_depthBuffer.swap(depth);
+    m_windows.swap(windows);
+
+    int dx = m_layout.VirtualLeft() - layout.VirtualLeft();
+    int dy = m_layout.VirtualTop() - layout.VirtualTop();
+    int heightChange = layout.VirtualHeight() - m_Height;
+    m_layout = layout;
+    m_Width = bitmap.width;
+    m_Height = bitmap.height;
+    GAMESTATE.AdjustToDisplays(layout, dx, dy, heightChange);
+    PHYSICS.RebuildWalls(layout);
+    RenderFrame();
+    PresentFrame();
+    for (HWND window : m_windows)
+        ShowWindow(window, SW_SHOWNOACTIVATE);
+    return true;
 }
 
 bool Renderer::InitRenderer(HINSTANCE hInstance)
@@ -561,33 +610,9 @@ bool Renderer::InitRenderer(HINSTANCE hInstance)
         return false;
     }
 
-    if (SetWindowsHookEx(14, MouseHookWndProc, GetModuleHandle(NULL), NULL) ==
-        NULL)
-    {
-        MessageBox(NULL, TEXT("ok"), TEXT("Unable to load function(s)."),
-                   MB_OK);
-        g_bIsAppAlive = false;
+    if (!ConfigureDisplays())
         return false;
-    }
-
     AddGravityThumbnailButton(hWnd, hInstance);
-
-    // Display the window we just created
-    ShowWindow(hWnd, SW_SHOWDEFAULT);
-    RECT desktop;
-    GetWindowRect(GetDesktopWindow(), &desktop);
-    m_Width = desktop.right;
-    m_Height = desktop.bottom;
-    m_depthBuffer.resize(static_cast<size_t>(m_Width) * m_Height);
-
-    if (!ImageCreate(&m_Image, m_Width, m_Height))
-    {
-        MessageBoxW(NULL, L"Failed CreateCompatibleBitmap", L"Error", MB_OK);
-        return false;
-    }
-
-    RenderFrame();
-    PresentFrame();
 
     m_tnd.cbSize = sizeof(NOTIFYICONDATA);
     m_tnd.hWnd = hWnd;
@@ -797,6 +822,9 @@ void Renderer::circlePoints(int cx, int cy, int x, int y, COLORREF color,
 void Renderer::Shutdown()
 {
     Shell_NotifyIcon(NIM_DELETE, &m_tnd);
+    for (HWND window : m_windows)
+        DestroyWindow(window);
+    m_windows.clear();
     ImageDestroy(&m_Image);
 }
 

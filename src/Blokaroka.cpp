@@ -49,7 +49,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     PHYSICS.Init();
 
     // Try to read the gamestate from the best existing gamestate location.
-    if (!GAMESTATE.ReadGamestate(gGetExistingSaveFilePath()))
+    if (!GAMESTATE.ReadGamestate(gGetExistingSaveFilePath(),
+                                 RENDER.GetLayout()))
     {
         // Gamestate was not found or it could not be read correctly, generate a
         // new randomized gamestate.

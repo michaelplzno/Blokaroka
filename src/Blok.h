@@ -113,6 +113,14 @@ class Blok
     {
         return m_iY;
     };
+    int GetRenderX() const
+    {
+        return m_iRenderX;
+    };
+    int GetRenderY() const
+    {
+        return m_iRenderY;
+    };
     COLORREF GetColor() const
     {
         return m_wColor;
@@ -174,6 +182,8 @@ class Blok
     void InitPhysics(b2BodyId body, float offsetX = 0, float offsetY = 0);
     void ClearPhysics(std::set<b2BodyId> *pBodies);
     void SetPosFromPhysics();
+    void ShiftDesktopPosition(int dx, int dy, int heightChange,
+                              std::set<b2BodyId> &shiftedBodies);
     b2Vec2 GetPhysicsPos();
     void MarkMateDisabled();
     void MarkMateEnabled();

@@ -5,6 +5,7 @@ GameState GAMESTATE;
 
 void GameState::GenerateRandomBloks()
 {
+    MonitorRect primary = RENDER.GetLayout().PrimaryVirtualRect();
     for (int i = 0; i < 100; i++)
     {
         COLORREF color = RGB(0, 0, 0);
@@ -32,11 +33,15 @@ void GameState::GenerateRandomBloks()
 
         int width = rand() % 3;
 
-        m_vpoBloks.push_back(new Blok(color, rand() % 1000, rand() % 768));
+        int x =
+            primary.left + rand() % std::max(1, primary.Width() - BLOK_WIDTH);
+        int y =
+            primary.top + rand() % std::max(1, primary.Height() - BLOK_HEIGHT);
+        m_vpoBloks.push_back(new Blok(color, x, y));
 
         for (int i = 0; i < pow(2.0f, width) - 1; i++)
         {
-            Blok *newLego = new Blok(color, rand() % 1000, rand() % 768);
+            Blok *newLego = new Blok(color, x, y);
             m_vpoBloks.back()->AttachLeft(newLego);
             m_vpoBloks.push_back(newLego);
         }
@@ -325,6 +330,10 @@ void GameState::DumpGamestate(std::wstring wstrName)
         out << "~d 0" << std::endl;
     }
 
+    // Legacy saves used physical screen pixels, with an implicit (0,0) origin.
+    const auto &layout = RENDER.GetLayout();
+    out << "~o " << layout.VirtualLeft() << " " << layout.VirtualTop() << '\n';
+
     std::map<const Blok *, int> indexMap;
 
     for (unsigned int i = 0; i < GAMESTATE.m_vpoBloks.size(); i++)
@@ -380,7 +389,8 @@ void GameState::DumpGamestate(std::wstring wstrName)
     out.close();
 }
 
-bool GameState::ReadGamestate(std::wstring wstrName)
+bool GameState::ReadGamestate(std::wstring wstrName,
+                              const MonitorLayout &layout)
 {
     std::ifstream in;
 
@@ -391,12 +401,20 @@ bool GameState::ReadGamestate(std::wstring wstrName)
         return false;
     }
 
+    LayoutPoint savedOrigin{};
     while (in.peek() == '~')
     {
         char tilda;
         char setting;
         int value;
-        in >> tilda >> setting >> value;
+        if (!(in >> tilda >> setting >> value))
+            return false;
+        if (setting == 'o')
+        {
+            savedOrigin.x = value;
+            if (!(in >> savedOrigin.y))
+                return false;
+        }
         if (setting == 'g')
         {
             PHYSICS.ChangeGravity(value != 0 ? -10.0f : 0.0f);
@@ -460,7 +478,8 @@ bool GameState::ReadGamestate(std::wstring wstrName)
             m_vpoBloks[i]->AttachRight(m_vpoBloks[right], false);
         }
     }
-    in.close();
+    AdjustToDisplays(layout, savedOrigin.x - layout.VirtualLeft(),
+                     savedOrigin.y - layout.VirtualTop(), 0);
     return true;
 }
 
@@ -494,7 +513,7 @@ Blok *GameState::MateSearch(Blok *poBlok)
     return NULL;
 }
 
-void GameState::Draw()
+void GameState::PrepareDrawOrder()
 {
     // A group is one connected construction. Its first brick in the scene
     // anchors the layout, even when its other bricks occur later in the list.
@@ -521,9 +540,61 @@ void GameState::Draw()
         size_t &next = m_groupWriteOffsets[brick->GetGroup() - 1];
         m_drawOrder[next++] = brick;
     }
+}
 
+void GameState::Draw()
+{
+    PrepareDrawOrder();
     for (Blok *brick : m_drawOrder)
         brick->DrawBlok();
+}
+
+// Move each construction as a unit. A brick on any surviving display is
+// enough to keep the construction reachable, even if it spans a seam.
+void GameState::AdjustToDisplays(const MonitorLayout &layout, int dx, int dy,
+                                 int heightChange)
+{
+    if (layout.Empty())
+        return;
+    PrepareDrawOrder();
+    std::set<b2BodyId> shiftedBodies;
+    size_t first = 0;
+    for (size_t end : m_groupWriteOffsets)
+    {
+        bool visible = false;
+        for (size_t i = first; i < end && !visible; ++i)
+        {
+            Blok *brick = m_drawOrder[i];
+            visible = layout.MonitorIndexAtVirtual(
+                          brick->GetX() + dx + BLOK_WIDTH / 2,
+                          brick->GetY() + dy + BLOK_HEIGHT / 2) >= 0;
+        }
+        int moveX = dx;
+        int moveY = dy;
+        if (!visible)
+        {
+            Blok *anchor = m_drawOrder[first];
+            LayoutPoint at{anchor->GetX() + dx, anchor->GetY() + dy};
+            LayoutPoint recovered =
+                layout.NearestPlacement(at, BLOK_WIDTH, BLOK_HEIGHT);
+            moveX += recovered.x - at.x;
+            moveY += recovered.y - at.y;
+        }
+        for (size_t i = first; i < end; ++i)
+            m_drawOrder[i]->ShiftDesktopPosition(moveX, moveY, heightChange,
+                                                 shiftedBodies);
+        first = end;
+    }
+}
+
+void GameState::CancelDrag()
+{
+    PHYSICS.OnMouseUp();
+    if (m_iState == GS_Drag_Mating)
+        SetState(GS_Drag_Free); // Release the preview without snapping it.
+    SetState(GS_Static);
+    m_poMovingMate = nullptr;
+    RENDER.m_bRight = false;
 }
 
 void GameState::ResetPhysics()
