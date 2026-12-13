@@ -231,6 +231,17 @@ static UINT ShowControlsMenu(HWND window)
         AppendMenuW(menu, MF_STRING, MENU_DEBUG_DRAW_ON,
                     L"Turn Debug Draw ON");
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    if (HMENU achievements = CreatePopupMenu())
+    {
+        auto add = [&](GameState::Milestone goal, const wchar_t *label) {
+            UINT check = GAMESTATE.HasMilestone(goal) ? MF_CHECKED : MF_UNCHECKED;
+            AppendMenuW(achievements, MF_STRING | MF_GRAYED | check, 0, label);
+        };
+        add(GameState::FirstSnap, L"First Snap - Join two bricks");
+        add(GameState::HighFive, L"High Five - Build a column five bricks tall");
+        add(GameState::ColorTheory, L"Color Theory - Join three colors in one build");
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(achievements), L"Achievements");
+    }
     AppendMenuW(menu, MF_STRING, MENU_RESET, L"Reset");
     AppendMenuW(menu, MF_STRING, MENU_SAVE, L"Save");
     AppendMenuW(menu, MF_STRING, MENU_LOAD, L"Load");
@@ -344,8 +355,8 @@ static void HandleMenuCommand(HWND owner, WPARAM wParam)
         {
             std::wstringstream wss;
             wss << szFile;
-            GAMESTATE.ClearBloks();
-            GAMESTATE.ReadGamestate(wss.str(), RENDER.GetLayout());
+            if (!GAMESTATE.ReadGamestate(wss.str(), RENDER.GetLayout()))
+                MessageBoxW(owner, L"Could not read that brick layout.", L"Blokaroka", MB_OK);
 
             RENDER.RenderFrame();
             RENDER.PresentFrame();

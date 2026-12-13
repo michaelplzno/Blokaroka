@@ -82,6 +82,48 @@ startup animation can grow an attached construction without moving its physics b
 
 # Compiling Guide 
 
+## Steam build for Windows
+
+Run `./packaging/Build-Steam.ps1` in PowerShell. The resulting ZIP contains
+the x86 Windows executable, its buildable source, and the Blokaroka and Box2D
+licenses. Run the executable directly to use the usual standalone layout.
+
+For the Steam launch option, select **Windows**, executable `Blokaroka.exe`,
+and arguments `--steam`. This selects a dedicated Steam save. Players can
+bring an existing construction across using **Save** and **Load** in the taskbar
+menu. The Steam save contains the layout, gravity setting, and earned milestones.
+
+In Steamworks, enable Steam Auto-Cloud and configure the following rule.
+
+| Setting | Value |
+| --- | --- |
+| Root | `WinAppDataRoaming` |
+| Subdirectory | `Blokaroka/Steam` |
+| Pattern | `gamestate.blok` |
+| Recursive | No |
+| Per-user quota | 10 MiB and 1 file |
+
+Use developer-only Cloud support during QA. Close the game on the first PC,
+wait for Steam to finish syncing, then launch on another PC with the same
+Steam account and verify the layout and milestones. The local slot belongs
+to the Windows profile, so Steam users sharing one Windows login also share
+its local slot. Manual exports are outside this sync rule.
+
+The taskbar menu shows **First Snap** for connecting two bricks, **High Five**
+for building a vertical column of five, and **Color Theory** for connecting
+three colors in one construction. These are in-game achievements. Publishing
+Steam profile achievements also needs Steamworks definitions and a client
+integration. This depot uses Steam Auto-Cloud without linking the Steamworks SDK.
+
+Once Valve assigns the product and Windows depot IDs, pass both to
+`./packaging/Build-Steam.ps1 -AppId <app-id> -DepotId <depot-id>`. The output
+directory includes `app_build.vdf`. In an authenticated SteamCMD session run
+`run_app_build "<absolute path to app_build.vdf>"`, then assign the resulting
+build ID to the private test branch in Steamworks.
+
+[Steam Cloud](https://partner.steamgames.com/doc/features/cloud) ·
+[SteamPipe uploads](https://partner.steamgames.com/doc/sdk/uploading)
+
 ## Microsoft Store package
 
 On Windows with Visual Studio 2022 Desktop development with C++, CMake 3.22+

@@ -75,10 +75,13 @@ class GameState
 
     Blok *GetBlokAt(int x, int y);
 
+    enum Milestone { FirstSnap = 1, HighFive = 2, ColorTheory = 4 };
+    void RecordJoin(const Blok &joined);
+    bool HasMilestone(Milestone goal) const { return (m_milestones & goal) != 0; }
     void PlayAttach(); // Play a random attach sound.
     void PlayDetach(); // Play a random detach sound.
 
-    void DumpGamestate(
+    bool DumpGamestate(
         std::wstring cstrName); // Write the current gamestate to a file.
     bool ReadGamestate(
         std::wstring cstrName,
@@ -126,6 +129,7 @@ class GameState
     void PrepareDrawOrder();
     void SnapContacts(const MonitorLayout &layout);
     void TryContactSnap(Blok *upper, Blok *lower, const MonitorLayout &layout);
+    unsigned m_milestones = 0;
     bool m_autoSnap = true;
     std::vector<b2ContactData> m_contacts;
     struct SnapPair

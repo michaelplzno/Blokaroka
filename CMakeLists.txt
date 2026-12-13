@@ -20,6 +20,7 @@ add_library(blokaroka_engine STATIC
 target_link_libraries(blokaroka_engine PUBLIC box2d)
 add_executable(Blokaroka WIN32 src/Blokaroka.cpp src/app.manifest src/resource.rc)
 target_link_libraries(Blokaroka PRIVATE blokaroka_engine)
+target_compile_features(Blokaroka PRIVATE cxx_std_17)
 if(MSVC)
     target_compile_options(blokaroka_engine PRIVATE $<$<CONFIG:Release>:/fp:fast>)
     target_compile_options(Blokaroka PRIVATE $<$<CONFIG:Release>:/fp:fast>)

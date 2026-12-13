@@ -85,7 +85,6 @@ extern float g_fDeltaT;             // elapsed time between frames
 extern float g_fElapsedTime;        // total elapsed time since start
 
 // -- GLOBAL FUNCTIONS -------------------------------------------------- //
-bool gHandleCommandLineArgs(PSTR pstrCmdLine);
 void gPopBloks();   // bloks popping at the beggining
 void gUpdateTime(); // update the time between frames
 

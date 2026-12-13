@@ -56,6 +56,41 @@ void CheckSaveOrigin(const MonitorLayout &layout, bool legacy)
     GAMESTATE.ClearBloks();
 }
 
+void CheckAchievementSave(const MonitorLayout &layout)
+{
+    const wchar_t *path = L"test-steam-layout.blok";
+    Blok *top = new Blok(COLOR_GREEN, 200, 120);
+    GAMESTATE.m_vpoBloks.push_back(top);
+    Blok *base = top;
+    for (COLORREF color : {COLOR_BLUE, COLOR_RED, COLOR_GREEN, COLOR_BLUE})
+    {
+        auto *next = new Blok(color, 200, 120);
+        base->AttachBottom(next);
+        GAMESTATE.m_vpoBloks.push_back(next);
+        base = next;
+    }
+    Check(!GAMESTATE.HasMilestone(GameState::FirstSnap),
+          "Loading or creating bricks unlocked an achievement");
+    GAMESTATE.RecordJoin(*base);
+    Check(GAMESTATE.HasMilestone(GameState::FirstSnap) &&
+              GAMESTATE.HasMilestone(GameState::HighFive) &&
+              GAMESTATE.HasMilestone(GameState::ColorTheory),
+          "A five-high, three-color construction did not earn its milestones");
+    Check(GAMESTATE.DumpGamestate(path), "Could not write the cloud layout");
+    GAMESTATE.ClearBloks();
+    Check(GAMESTATE.ReadGamestate(path, layout) && GAMESTATE.m_vpoBloks.size() == 5,
+          "The cloud layout did not round-trip");
+    std::ifstream saved(path);
+    std::string text((std::istreambuf_iterator<char>(saved)), {});
+    Check(text.find("~a 7") != std::string::npos, "Achievement progress was not saved");
+    saved.close();
+    std::ofstream(path) << "0 100 100 255\n-1\n0 -1 -1";
+    Check(!GAMESTATE.ReadGamestate(path, layout) && GAMESTATE.m_vpoBloks.size() == 5,
+          "Loading an incomplete sync replaced the current bricks");
+    _wremove(path);
+    GAMESTATE.ClearBloks();
+}
+
 void CheckUnplug(const MonitorLayout &remaining)
 {
     auto *first = new Blok(COLOR_RED, 120, 75);
@@ -557,6 +592,7 @@ int main()
     PHYSICS.Init();
     CheckSaveOrigin(both, false);
     CheckSaveOrigin(both, true);
+    CheckAchievementSave(primary);
     CheckUnplug(primary);
     CheckConcaveCorners();
     CheckDpiAndContacts();

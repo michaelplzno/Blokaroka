@@ -448,6 +448,42 @@ Blok *GameState::GetBlokAt(int x, int y)
     return NULL;
 }
 
+// Walk only the construction that just snapped. Procedurally generated
+// rows and unrelated bricks on the desktop do not count toward these goals.
+void GameState::RecordJoin(const Blok &joined)
+{
+    constexpr unsigned all = FirstSnap | HighFive | ColorTheory;
+    m_milestones |= FirstSnap;
+    if (m_milestones == all)
+        return;
+
+    std::vector<const Blok *> pending{&joined};
+    std::set<const Blok *> visited;
+    std::set<COLORREF> colors;
+    while (!pending.empty() && m_milestones != all)
+    {
+        const Blok *brick = pending.back();
+        pending.pop_back();
+        if (!visited.insert(brick).second)
+            continue;
+        colors.insert(brick->GetColor());
+        if (colors.size() >= 3)
+            m_milestones |= ColorTheory;
+        if (!brick->HasTop())
+        {
+            const Blok *part = brick;
+            for (int height = 1; height < 5 && part; ++height)
+                part = part->GetBottom();
+            if (part)
+                m_milestones |= HighFive;
+        }
+        for (const Blok *neighbor : {brick->GetLeft(), brick->GetRight(),
+                                     brick->GetTop(), brick->GetBottom()})
+            if (neighbor)
+                pending.push_back(neighbor);
+    }
+}
+
 void GameState::PlayAttach()
 {
     int effect = rand() % 4;
@@ -490,7 +526,7 @@ void GameState::PlayDetach()
     }
 }
 
-void GameState::DumpGamestate(std::wstring wstrName)
+bool GameState::DumpGamestate(std::wstring wstrName)
 {
     CreateDirectoryW(gAppDataDirectory().c_str(), 0);
 
@@ -516,6 +552,7 @@ void GameState::DumpGamestate(std::wstring wstrName)
         out << "~d 0" << std::endl;
     }
 
+    out << "~a " << m_milestones << '\n';
     out << "~s " << (m_autoSnap ? 1 : 0) << '\n';
     // Legacy saves used physical screen pixels, with an implicit (0,0) origin.
     const auto &layout = RENDER.GetLayout();
@@ -574,6 +611,7 @@ void GameState::DumpGamestate(std::wstring wstrName)
     }
 
     out.close();
+    return !out.fail();
 }
 
 bool GameState::ReadGamestate(std::wstring wstrName,
@@ -588,14 +626,17 @@ bool GameState::ReadGamestate(std::wstring wstrName,
         return false;
     }
 
-    m_autoSnap = true; // Older saves predate the auto-snap option.
+    // Parse the whole save before replacing the current desktop. Cloud sync
+    // or an interrupted export can leave a file ending midway through a row.
+    bool autoSnap = true;
+    unsigned savedMilestones = 0;
+    int gravity = -1, debug = -1, palette = -1;
     LayoutPoint savedOrigin{};
     while (in.peek() == '~')
     {
-        char tilda;
-        char setting;
+        char tilde, setting;
         int value;
-        if (!(in >> tilda >> setting >> value))
+        if (!(in >> tilde >> setting >> value))
             return false;
         if (setting == 'o')
         {
@@ -603,71 +644,75 @@ bool GameState::ReadGamestate(std::wstring wstrName,
             if (!(in >> savedOrigin.y))
                 return false;
         }
-        if (setting == 'g')
-        {
-            PHYSICS.ChangeGravity(value != 0 ? -10.0f : 0.0f);
-        }
-        else if (setting == 's')
-            m_autoSnap = value != 0;
+        else if (setting == 'g')
+            gravity = value;
         else if (setting == 'd')
-        {
-            PHYSICS.SetDebugRender(value != 0);
-        }
+            debug = value;
         else if (setting == 'c')
-        {
-            SetColorsForMenu(value);
-        }
-
-        // Clear trailing whitespace
+            palette = value;
+        else if (setting == 's')
+            autoSnap = value != 0;
+        else if (setting == 'a')
+            savedMilestones = value & (FirstSnap | HighFive | ColorTheory);
         in.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
     }
 
-    for (unsigned int ui = 0; ui < GAMESTATE.m_vpoBloks.size(); ui++)
+    struct SavedBrick
     {
-        delete m_vpoBloks[ui];
-        m_vpoBloks[ui] = 0;
+        int x, y;
+        COLORREF color;
+        int left = -1, top = -1, right = -1, bottom = -1;
+        bool linksRead = false;
+    };
+    std::vector<SavedBrick> bricks;
+    int id;
+    while (in >> id && id >= 0)
+    {
+        SavedBrick brick{};
+        if (static_cast<size_t>(id) != bricks.size() ||
+            !(in >> brick.x >> brick.y >> brick.color))
+            return false;
+        bricks.push_back(brick);
+    }
+    if (!in || id != -1)
+        return false;
+    const int count = static_cast<int>(bricks.size());
+    for (int row = 0; row < count; ++row)
+    {
+        if (!(in >> id) || id < 0 || id >= count || bricks[id].linksRead)
+            return false;
+        auto &brick = bricks[id];
+        if (!(in >> brick.left >> brick.top >> brick.right >> brick.bottom))
+            return false;
+        for (int neighbor : {brick.left, brick.top, brick.right, brick.bottom})
+            if (neighbor < -1 || neighbor >= count || neighbor == id)
+                return false;
+        brick.linksRead = true;
     }
 
-    m_vpoBloks.clear();
-
-    int i, x, y;
-    COLORREF color;
-
-    in >> i;
-    while (i >= 0)
+    ClearBloks();
+    for (const auto &brick : bricks)
+        m_vpoBloks.push_back(new Blok(brick.color, brick.x, brick.y));
+    for (int i = 0; i < count; ++i)
     {
-        in >> x >> y >> color;
-        Blok *temp = new Blok(color, x, y);
-
-        m_vpoBloks.push_back(temp);
-
-        in >> i;
+        const auto &brick = bricks[i];
+        if (brick.left >= 0)
+            m_vpoBloks[i]->AttachLeft(m_vpoBloks[brick.left], false);
+        if (brick.top >= 0)
+            m_vpoBloks[i]->AttachTop(m_vpoBloks[brick.top], false);
+        if (brick.right >= 0)
+            m_vpoBloks[i]->AttachRight(m_vpoBloks[brick.right], false);
+        if (brick.bottom >= 0)
+            m_vpoBloks[i]->AttachBottom(m_vpoBloks[brick.bottom], false);
     }
-
-    int left, right, top, bottom;
-
-    while (in >> i >> left >> top >> right >> bottom)
-    {
-        if (left >= 0)
-        {
-            m_vpoBloks[i]->AttachLeft(m_vpoBloks[left], false);
-        }
-
-        if (top >= 0)
-        {
-            m_vpoBloks[i]->AttachTop(m_vpoBloks[top], false);
-        }
-
-        if (bottom >= 0)
-        {
-            m_vpoBloks[i]->AttachBottom(m_vpoBloks[bottom], false);
-        }
-
-        if (right >= 0)
-        {
-            m_vpoBloks[i]->AttachRight(m_vpoBloks[right], false);
-        }
-    }
+    if (gravity >= 0)
+        PHYSICS.ChangeGravity(gravity ? -10.0f : 0.0f);
+    if (debug >= 0)
+        PHYSICS.SetDebugRender(debug != 0);
+    if (palette >= 0)
+        SetColorsForMenu(palette);
+    m_autoSnap = autoSnap;
+    m_milestones |= savedMilestones;
     AdjustToDisplays(layout, savedOrigin.x - layout.VirtualLeft(),
                      savedOrigin.y - layout.VirtualTop(), 0);
     return true;

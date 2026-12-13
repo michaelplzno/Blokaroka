@@ -913,6 +913,7 @@ void Blok::Mate()
     ClearMates();
     SetMarks(0);
 
+    GAMESTATE.RecordJoin(*this);
     GAMESTATE.PlayAttach();
 }
 
