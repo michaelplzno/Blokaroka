@@ -25,6 +25,7 @@ IDI_ICON2 ICON "../blokarokaicon-32.ico"
 
 // Sound resources
 IDR_ATTACH0 WAVE "../sounds/attach0.wav"
+IDR_STATION_BELL WAVE "../sounds/station-bell.wav"
 IDR_DETACH0 WAVE "../sounds/detach0.wav"
 IDR_ATTACH1 WAVE "../sounds/attach1.wav"
 IDR_ATTACH2 WAVE "../sounds/attach2.wav"

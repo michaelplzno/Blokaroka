@@ -54,6 +54,64 @@ void CheckFeed()
     Check(Train::Decode(batch, 0).cars.size() == 5, "Visit too long");
 }
 
+std::filesystem::path TestSignalFile()
+{
+    return std::filesystem::temp_directory_path() /
+           (L"BlokarokaSignal-" + std::to_wstring(GetCurrentProcessId()) +
+            L"-" + std::to_wstring(GetTickCount64()) + L".txt");
+}
+
+void CheckArrivals()
+{
+    using Train::ArrivalSignal;
+    const auto file = TestSignalFile();
+    ArrivalSignal signal;
+    signal.Start(file.wstring());
+    Check(signal.Enabled() && !signal.Observe(Train::Unavailable, 50) &&
+              !signal.Observe(20, 100) && signal.Frame(100) == -1,
+          "First valid check must be silent");
+    Check(signal.Observe(22, 200) && signal.Frame(200) == 0 &&
+              signal.Frame(2200) == ArrivalSignal::Still,
+          "New car did not wave and settle");
+    Check(!signal.Observe(22, 2300) && !signal.Observe(Train::Unavailable, 2400) &&
+              signal.Frame(2400) == ArrivalSignal::Still,
+          "Repeat or failure disturbed the signal");
+    Check(!signal.Observe(1200, 60000) && signal.Frame(60000) == 0,
+          "Busy train should wave without repeating the bell");
+    Train::Feed ride;
+    ride.cars.push_back({1200});
+    ride.samples = true;
+    signal.Visited(ride);
+    ride.samples = false;
+    ride.pending = true;
+    signal.Visited(ride);
+    ride.pending = false;
+    ride.cars.back().number = 1199;
+    signal.Visited(ride);
+    Check(signal.Frame(70000) == ArrivalSignal::Still,
+          "Sample, pending or older visit cleared a new car");
+    ArrivalSignal restart;
+    restart.Start(file.wstring());
+    Check(restart.Frame(80000) == ArrivalSignal::Still &&
+              !restart.Observe(1200, 81000),
+          "Relaunch lost or re-announced an unseen car");
+    ride.cars.back().number = 1200;
+    signal.Visited(ride);
+    Check(signal.Frame(90000) < 0 && !signal.Observe(1199, 91000) &&
+              signal.Observe(1201, 1000000),
+          "Acknowledgement, stale reply or bell cooldown");
+    Check(!signal.Observe(1200, 1100000) && signal.Frame(1100000) < 0,
+          "A withdrawn car left the lamp on");
+    signal.Toggle();
+    ArrivalSignal muted;
+    muted.Start(file.wstring());
+    Check(!muted.Enabled() && !muted.Observe(1300, 2000000) &&
+              !muted.Poll(2000000), "Disabled signal did not stay off");
+    std::filesystem::remove(file);
+    Check(FindResourceW(nullptr, MAKEINTRESOURCEW(IDR_STATION_BELL), L"WAVE"),
+          "Missing station bell");
+}
+
 void CheckArtwork(const Train::Feed &feed)
 {
     MonitorInfo monitor;
@@ -62,6 +120,14 @@ void CheckArtwork(const Train::Feed &feed)
     for (int dpi : {96, 120, 144, 192})
     {
         monitor.dpiX = monitor.dpiY = dpi;
+        const auto signal = Train::PlanDock(monitor, true);
+        std::vector<unsigned> lamp(signal.width * signal.height);
+        Train::PaintDock(lamp.data(), signal, Train::DockState::Idle, 0);
+        const auto red = lamp;
+        Train::PaintDock(lamp.data(), signal, Train::DockState::Arrival, .5);
+        const auto raised = lamp;
+        Train::PaintDock(lamp.data(), signal, Train::DockState::Arrival, 2);
+        Check(lamp != red && lamp != raised, "Signal did not wave or stay gold");
         const auto route = Train::Plan(monitor, feed);
         Check(route.width == 760 * dpi / 96 && route.work.bottom == 1030,
               "Display scale or work area lost");
@@ -159,6 +225,15 @@ void CheckDesktop(const Train::Feed &feed, const std::string &mode)
     // Hit the lamp itself, without a taskbar command.
     if (mode == "--live")
     {
+        const auto file = TestSignalFile();
+        ride.arrivals.Start(file.wstring());
+        Check(!ride.arrivals.Observe(0, 1), "Empty train rang the bell");
+        // Exercise the real read-only worker without waiting a minute,
+        // publishing a test car, or changing the player's signal history.
+        const auto until = GetTickCount64() + 10000;
+        while (!ride.arrivals.Poll(GetTickCount64()) && GetTickCount64() < until)
+            Sleep(10);
+        Check(ride.arrivals.Frame(GetTickCount64()) >= 0, "No live arrival");
         ride.Tick(layout, GetTickCount64());
         HWND signal = FindWindowW(L"BlokarokaDock", nullptr);
         POINT lamp{work.right - int(23 * route.scale),
@@ -178,6 +253,8 @@ void CheckDesktop(const Train::Feed &feed, const std::string &mode)
         }
         Check(ride.Active() && !ride.Loading() && !ride.Status(),
               "Signal call failed or fell back to samples");
+        Check(ride.arrivals.Frame(GetTickCount64()) < 0, "Lamp stayed on");
+        std::filesystem::remove(file);
         SendMessageW(RENDER.hWnd, WM_KEYDOWN, VK_ESCAPE, 0);
         Check(!ride.Active() && g_bIsAppAlive, "Dismissal quit the game");
     }
@@ -326,6 +403,24 @@ void CheckDesktop(const Train::Feed &feed, const std::string &mode)
 }
 
 // Optional review frames from the actual renderer, with no desktop capture.
+// A close-up of a single notification, without contacting a train.
+void PreviewArrival()
+{
+    MonitorInfo m;
+    m.work = m.bounds = {0, 0, 960, 200};
+    const auto signal = Train::PlanDock(m, true);
+    std::vector<unsigned> pixels(signal.width * signal.height);
+    std::ofstream frames("arrival.bgra", std::ios::binary);
+    for (int frame = 0; frame < 80; ++frame)
+    {
+        const auto state = frame < 15 ? Train::DockState::Idle
+                                      : Train::DockState::Arrival;
+        Train::PaintDock(pixels.data(), signal, state, (frame - 15) / 20.0);
+        frames.write(reinterpret_cast<const char *>(pixels.data()),
+                     pixels.size() * 4);
+    }
+}
+
 void Preview(Train::Feed feed, bool departure)
 {
     MonitorInfo m;
@@ -426,12 +521,18 @@ int main(int argc, char **argv)
     }
     else if (mode == "--offline")
     {
+        Check(Train::SignalFile().empty() &&
+                  Train::LatestCar(10) == Train::Unavailable,
+              "Offline signal contacted a train");
         auto demo = Train::Fetch(0);
         Check(demo.samples && demo.cars.size() == 3, "Offline demo");
         Check(Train::Fetch(2).cars.empty(), "Substituted missing car");
     }
     else if (mode == "--live")
     {
+        const auto newest = Train::LatestCar(1);
+        Check(newest >= 2 && Train::LatestCar(newest) >= newest,
+              "Cannot check for newer cars");
         auto page = Train::Fetch(2);
         Check(!page.cars.empty() && page.cars.front().number == 2,
               "Live car 2");
@@ -440,6 +541,8 @@ int main(int argc, char **argv)
               "Earlier cars");
         CheckDesktop(feed, mode);
     }
+    else if (mode == "--arrival")
+        PreviewArrival();
     else if (mode == "--preview" || mode == "--departure")
         Preview(feed, mode == "--departure");
     else
@@ -454,6 +557,7 @@ int main(int argc, char **argv)
         SetEnvironmentVariableW(L"BLOKAROKA_TRAIN", L"staging-share");
         Check(Train::Sharing(), "Staging sharing unavailable");
         CheckFeed();
+        CheckArrivals();
         CheckArtwork(feed);
         CheckShipment();
     }

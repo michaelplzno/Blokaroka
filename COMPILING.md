@@ -7,7 +7,7 @@
 Use Windows, Git, CMake 3.22 or later, Visual Studio 2022 with Desktop development with C++ and a Windows SDK. VS Code with CMake Tools is optional. The repository pins Box2D as a submodule.
 
 ```powershell
-git clone --branch v1.3.1 --recurse-submodules https://github.com/michaelplzno/Blokaroka
+git clone --branch v1.3.2 --recurse-submodules https://github.com/michaelplzno/Blokaroka
 cd Blokaroka
 git submodule update --init --recursive
 cmake -S . -B build/windows -G "Visual Studio 17 2022" -A Win32 -DBUILD_TESTING=ON
@@ -33,6 +33,7 @@ For a repeatable performance check, see [Rendering and physics measurements](REN
 | Gravity, collisions and monitor boundaries | `src/Physics.cpp` and `src/MonitorLayout.cpp` |
 | Blok artwork, input and overlay windows | `src/Renderer.cpp` and `Blok::DrawBlok` |
 | Signal, moving flatcars, direct pickup and shipping | `src/TrainVisit.cpp` and `src/TrainArt.cpp` |
+| New car checks, station bell and local arrival history | `src/TrainSignal.cpp` and `src/TrainFeed.cpp` |
 | Portable builds, HTTPS and tickets | `src/TrainCar.cpp` and `src/TrainFeed.cpp` |
 | Hub, queue, moderation and statistics | [Server guide](server/README.md) |
 
@@ -45,10 +46,10 @@ Use PowerShell 7 with the Windows SDK packaging tools. The preview build uses a 
 ```powershell
 ./packaging/Build-Msix.ps1 -Preview
 ./packaging/Build-Msix.ps1 -IdentityName $identityName -Publisher $publisher `
-    -PublisherDisplayName $publisherDisplayName -Version 1.3.1.0
+    -PublisherDisplayName $publisherDisplayName -Version 1.3.2.0
 ```
 
-The script writes an x86 MSIX to `AppPackages/`. See the [1.3.1 listing and verification checklist](packaging/Store-1.3.1.md) and [production runbook](ops/production/Launch.md). Building a package does not submit it.
+The script writes an x86 MSIX to `AppPackages/`. See the [1.3.2 listing and verification checklist](packaging/Store-1.3.2.md) and [production runbook](ops/production/Launch.md). Building a package does not submit it.
 
 ## Steam build for Windows
 

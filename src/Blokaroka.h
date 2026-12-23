@@ -61,6 +61,7 @@
 #define MENU_TRAIN_OPTIONS 1017
 #define MENU_TRAIN_DISMISS 1018
 #define MENU_TRAIN_EARLIER 1019
+#define MENU_TRAIN_ALERTS 1020
 
 // -- COMMAND LINE ARGUMENTS -------------------------------------------- //
 class Config

@@ -37,6 +37,10 @@ struct Feed
 // No window handles or pointers to live bloks cross the worker boundary.
 // A zero start number selects the most recent group.
 Feed Fetch(Number start, Number before = 0);
+// A failed check is distinct from a healthy, empty train (zero).
+constexpr Number Unavailable = -1;
+Number LatestCar(Number after);
+std::wstring SignalFile();
 Feed Ship(std::string cargo);
 bool Sharing();
 Feed Submit(std::string cargo);

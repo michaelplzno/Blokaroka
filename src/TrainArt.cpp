@@ -183,8 +183,10 @@ void Flatcar(Canvas &c, int x, int pitch, const Car &car, double distance,
 }
 // A semaphore is one moving piece hinged behind the lamp. Sweep the
 // whole arm around its pin so the stripes turn with it as it rises.
-void Signal(Canvas &c, bool calling, double seconds)
+void Signal(Canvas &c, DockState state, double seconds)
 {
+    const bool calling = state == DockState::Calling;
+    const bool arrival = state == DockState::Arrival;
     constexpr int pinX = 47, pinY = Height - 53;
     c.Box(40, pinY, 14, 49, Ink);
     for (int i = 0; i < 4; ++i)
@@ -197,8 +199,25 @@ void Signal(Canvas &c, bool calling, double seconds)
 
     // Ease into the stop, then give the spring a small bounce.
     const double t = calling ? std::min(seconds / .36, 1.) : 0;
-    const double angle =
+    double angle =
         .92 * (1 - std::pow(1 - t, 3) + .11 * std::sin(3.14159 * t));
+    // Give two quick waves and leave the arm half raised. The three
+    // glints echo the Blokaroka icon even when the sound is off.
+    if (arrival)
+    {
+        const double lift = std::sin(3.14159 * std::min(seconds, 2.));
+        angle = .38 + .51 * lift * lift;
+        const int bounce = int(4 * lift * lift);
+        for (int edge : {2, 0})
+            for (int ray : {-1, 0, 1})
+                for (int i = 0; i < 10; ++i)
+                {
+                    const int x = pinX + ray * (10 + i / 2);
+                    const int y = pinY - 21 - i - bounce + 3 * std::abs(ray);
+                    c.Box(x - 2 - edge, y - edge, 5 + edge * 2,
+                          1 + edge * 2, edge ? Ink : Gold);
+                }
+    }
     const double dx = std::cos(angle), dy = std::sin(angle);
     for (int length = 0; length <= 40; ++length)
         for (int side = -7; side <= 7; ++side)
@@ -212,6 +231,13 @@ void Signal(Canvas &c, bool calling, double seconds)
 
     c.Disc(pinX, pinY, 15, Ink);
     c.Disc(pinX, pinY, 12, Gold);
+    if (arrival)
+    {
+        c.Disc(pinX, pinY, 10, Yellow);
+        c.Box(pinX - 2, pinY - 8, 5, 10, Ink);
+        c.Disc(pinX, pinY + 6, 2, Ink);
+        return;
+    }
     c.Disc(pinX, pinY, 10, Ink);
     c.Disc(pinX, pinY, 8, calling ? 0xff46dc83 : 0xfff34238);
     c.Disc(pinX - 2, pinY - 3, 3, calling ? 0xffbcffb2 : 0xffff9e73);
@@ -236,9 +262,10 @@ void PaintDock(unsigned *pixels, const Route &route, DockState state,
                double seconds)
 {
     Canvas canvas(pixels, route);
-    if (state == DockState::Idle || state == DockState::Calling)
+    if (state == DockState::Idle || state == DockState::Calling ||
+        state == DockState::Arrival)
     {
-        Signal(canvas, state == DockState::Calling, seconds);
+        Signal(canvas, state, seconds);
         return;
     }
     Engine(canvas, 0, seconds);

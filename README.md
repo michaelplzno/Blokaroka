@@ -22,9 +22,9 @@ Blokaroka is a **free, open-source** desktop toy by Silverware Games. Build a to
 
 To flag an inappropriate creation, use **Report a car** below the [community train](https://blokaroka.com/?t=github#report). Select a reason and send the report to the reviewers.
 
-## What's new in 1.3.1
+## What's new in 1.3.2
 
-Drag a blok across a large desktop and only the areas it crosses need a redraw. Idle monitors get a break, and falling bloks move more consistently at different frame rates. See the [rendering and physics measurements](RENDERING.md).
+The Taskbar Express has a station bell! When a new creation joins the train, the signal waves twice and turns gold. Click it to see what rolled into the station.
 
 ## Taskbar Express
 
@@ -40,10 +40,13 @@ Calling the train from your desktop requires **1.3.0** or later. You can browse 
 
 **Export a copy.** In the taskbar controls, choose **Taskbar Express → Export train car**, then click a blok. This saves one connected build as JSON without uploading it. A car fits 16 bloks across by 12 rows. The hub can preview the JSON before you send it.
 
-The signal fetches cars only when called. With ordinary solo play there is no background feed. Right-click the signal to hide it. **Call the train** in the taskbar controls brings it back after the visit. **Call earlier cars** and **Choose a car number or display** let you explore longer trains.
+**Listen for the bell (1.3.2 and later).** While the signal is visible, it checks the public train about once a minute. The first check is quiet. The lamp stays gold until you call the train. A rush of arrivals gets at most one chime every 15 minutes. The game remembers arrivals on this PC, so you can catch up after a break.
+
+Right-click the signal to hide it and pause checks. **Call the train** in the taskbar controls brings it back after the visit. To keep the signal but stop background checks, uncheck **Taskbar Express → New car alerts**. **Call earlier cars** and **Choose a car number or display** let you explore longer trains.
 
 ## Changes in earlier releases
 
+- **1.3.1** made dragging smoother on large desktops and falling bloks more consistent across frame rates. See the [rendering and physics measurements](RENDERING.md).
 - **1.2.0** improved high-DPI rendering, snapping near the taskbar, and collisions during fast drags.
 - **1.1.1** fixed falling bloks at monitor corners.
 - **1.1.0** added multi-monitor layouts, improved desktop input and introduced Windows packaging tests.

@@ -20,6 +20,7 @@
 #define IDR_ROCKET 124
 #define IDR_DUCK 125
 #define IDR_OVERHANG 126
+#define IDR_STATION_BELL 127
 
 // Next default values for new objects
 //

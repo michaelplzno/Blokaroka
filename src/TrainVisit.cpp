@@ -285,8 +285,16 @@ void Visit::Park(const MonitorLayout &layout, ULONGLONG now)
     const bool resize = !dock.window ||
                         idle != (dockState == DockState::Idle) ||
                         !(BrickSize::ForDisplay(monitor) == dockRoute.size);
-    // The red signal is still. Move it only when the work area changes.
-    if (!resize && idle && monitor.work.right == dockRoute.work.right &&
+    // Check only while the signal is out. The bell's worker never owns
+    // the download slot, so a player can always call the train immediately.
+    if (idle && arrivals.Poll(now))
+        PlaySoundW(MAKEINTRESOURCEW(IDR_STATION_BELL), GetModuleHandleW(nullptr),
+                   SND_RESOURCE | SND_ASYNC | SND_NODEFAULT | SND_NOSTOP);
+    const int frame = idle ? arrivals.Frame(now) : -1;
+    // Both the red and gold lamps settle to a still image. Only the
+    // little signal repaints during its two-second wave.
+    if (!resize && idle && frame == signalFrame &&
+        monitor.work.right == dockRoute.work.right &&
         monitor.work.bottom == dockRoute.work.bottom)
         return;
     if (!resize && !idle && now - dockFrame < 50)
@@ -311,8 +319,11 @@ void Visit::Park(const MonitorLayout &layout, ULONGLONG now)
                         ? DockState::Ready
                         : DockState::TooLarge;
     }
+    signalFrame = frame;
     PaintDock(reinterpret_cast<unsigned *>(dock.bitmap.pPixels), dockRoute,
-              dockState, now / 1000.0);
+              frame >= 0 ? DockState::Arrival : dockState,
+              frame >= 0 ? frame * ArrivalSignal::FrameMs / 1000.0
+                         : now / 1000.0);
     shareArmed = false;
     if (dragging && Sharing())
     {
@@ -417,6 +428,8 @@ void Visit::Tick(const MonitorLayout &layout, ULONGLONG now)
                 return;
             }
             Begin(std::move(result), display, now);
+            if (!outbound && train.window)
+                arrivals.Visited(feed);
             // A shipment starts at the platform, already fully on screen.
             if (outbound && train.window)
                 started -= ULONGLONG(1000 * route.seconds * route.width /
@@ -519,6 +532,7 @@ void Visit::Dismiss()
 
 void Visit::Shutdown()
 {
+    arrivals.Stop();
     if (download.valid())
         Receive();
     Dismiss();

@@ -2,6 +2,7 @@
 
 #include "Blokaroka.h"
 #include "TrainArt.h"
+#include "TrainSignal.h"
 #include <future>
 
 namespace Train
@@ -9,6 +10,7 @@ namespace Train
 class Visit
 {
   public:
+    ArrivalSignal arrivals;
     bool Active() const
     {
         return waiting || train.window;
@@ -58,6 +60,7 @@ class Visit
     Route dockRoute;
     DockState dockState = DockState::Idle;
     ULONGLONG dockFrame = 0;
+    int signalFrame = -1;
     bool outbound = false;
     bool dockHidden = false;
     LayoutPoint grip{};

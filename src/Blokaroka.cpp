@@ -84,6 +84,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         GAMESTATE.GenerateRandomBloks(RENDER.GetLayout());
     }
 
+    Train::Express.arrivals.Start(Train::SignalFile());
     QueryPerformanceCounter(&g_liLastFrame);
 
     RENDER.m_bNeedsPop = true; // set to true to pop the bloks

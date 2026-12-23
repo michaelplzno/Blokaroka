@@ -332,6 +332,10 @@ static void AddTrainTools(HMENU parent)
             AppendMenuW(menu, MF_STRING, MENU_TRAIN_EARLIER, L"Call earlier cars");
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    const auto &alerts = Train::Express.arrivals;
+    if (alerts.Available())
+        AppendMenuW(menu, MF_STRING | (alerts.Enabled() ? MF_CHECKED : 0),
+                    MENU_TRAIN_ALERTS, L"New car alerts");
     AppendMenuW(menu, MF_STRING, MENU_EXPORT_CAR,
                 L"Export train car... (click a blok, Esc to cancel)");
     if (!AppendMenuW(parent, MF_POPUP, reinterpret_cast<UINT_PTR>(menu),
@@ -407,6 +411,8 @@ static void HandleMenuCommand(HWND owner, WPARAM wParam)
     else if (wParam == MENU_TRAIN || wParam == MENU_TRAIN_EARLIER)
         Train::Express.Call(RENDER.GetLayout().Monitor(TrainMonitor()), 0,
                             wParam == MENU_TRAIN_EARLIER);
+    else if (wParam == MENU_TRAIN_ALERTS)
+        Train::Express.arrivals.Toggle();
     else if (wParam == MENU_TRAIN_OPTIONS)
         DialogBoxW(RENDER.m_hInstance, MAKEINTRESOURCEW(IDD_CALL_TRAIN),
                    owner, TrainOptions);

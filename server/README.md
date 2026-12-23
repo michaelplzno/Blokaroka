@@ -2,7 +2,7 @@
 
 **[Get the free, open-source Windows game on Microsoft Store](https://apps.microsoft.com/detail/9n1chd6cdjdc)** · [Public hub](https://blokaroka.com/) · [Report a bug](https://github.com/michaelplzno/Blokaroka/issues)
 
-This guide is for contributors testing 1.3.1. The Store is the official download. The train features require 1.3.0 or later.
+This guide is for contributors testing 1.3.2. The Store is the official download. The train features require 1.3.0 or later.
 
 The Windows client exports one construction. The ASP.NET Core service uses SQLite to give approved creations stable car numbers. The browser draws the same pieces. All three components live in this GPLv2 repository. The desktop game works offline.
 
@@ -55,10 +55,20 @@ All HTTP responses use `no-store`. Keep cars only for the current ride or open p
 
 ## Calling the train on Windows
 
-Clicking the signal starts one background request to `https://blokaroka.com` by default.
+Clicking the signal requests a ride from `https://blokaroka.com` by default.
 Use `BLOKAROKA_TRAIN=local` for loopback, `offline` for samples, `staging` for read-only visits or `staging-share` for a test of the private review queue.
-Nothing is fetched at startup. Grabbing a build sends no data. The desktop keeps no
-feed cache, so the next visit sees removals.
+Grabbing a build sends no data. The desktop keeps no feed cache, so the next visit sees removals.
+
+Starting in 1.3.2, the visible idle signal also checks for approved arrivals
+at startup and about once per minute. It backs off for five minutes on error.
+The first successful check reads `/api/train?limit=1` silently. Once caught up,
+the signal adds `&after=N` so an unchanged train returns just `[]`. New arrivals
+and lit signals use the latest car to handle batches and withdrawals.
+Only the alert preference and two public car numbers (seen and announced) are
+saved in `%LOCALAPPDATA%\Blokaroka\signal.txt`, with separate files for test
+trains. No layout or ticket accompanies these checks. Hiding the signal pauses
+checks. Disabling **Taskbar Express → New car alerts** or setting the offline
+override stops them.
 
 The default ride reads the latest five cars. Earlier rides seek by the
 first number in the previous group. For a requested number, the client

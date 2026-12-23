@@ -23,6 +23,7 @@ void Paint(unsigned *pixels, const Route &route, const Feed &feed,
 enum class DockState
 {
     Idle,
+    Arrival,
     Calling,
     Loading,
     Ready,

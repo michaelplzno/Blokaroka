@@ -106,8 +106,8 @@ bool ReadCargo(JsonObject const &cargo, Car &car)
 
 using Handle = std::unique_ptr<void, decltype(&WinHttpCloseHandle)>;
 
-// Normal launches use the public train. Choosing a destination alone
-// never contacts it. Only a call or a deliberate public drop does that.
+// The signal checks public arrivals. Sending a build still requires a
+// deliberate drop, and offline sessions never start a signal check.
 enum class Destination
 {
     Community,
@@ -300,13 +300,34 @@ bool Sharing()
            destination == Destination::Staging;
 }
 
-std::wstring TicketFolder()
+static std::wstring LocalFolder()
 {
     wchar_t local[MAX_PATH]{};
     if (FAILED(
             SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, local)))
         return {};
-    return std::wstring(local) + L"\\Blokaroka\\TrainTickets";
+    return std::wstring(local) + L"\\Blokaroka";
+}
+
+std::wstring TicketFolder()
+{
+    const auto folder = LocalFolder();
+    return folder.empty() ? folder : folder + L"\\TrainTickets";
+}
+
+// Test trains have independent car numbers. Keep each signal's history
+// separate from the public train and the cloud-synced layout.
+std::wstring SignalFile()
+{
+    const auto folder = LocalFolder();
+    const auto destination = DestinationForSession();
+    if (folder.empty() || destination == Destination::Offline)
+        return {};
+    if (destination == Destination::Community)
+        return folder + L"\\signal.txt";
+    if (destination == Destination::Local)
+        return folder + L"\\signal-local.txt";
+    return folder + L"\\signal-staging.txt";
 }
 
 // Save the exact load before sending anything. This is independent of both
@@ -418,6 +439,30 @@ Feed Ship(std::string cargo)
     local.samples = true;
     local.cars.push_back(std::move(car));
     return local;
+}
+
+Number LatestCar(Number after)
+{
+    Apartment apartment;
+    const std::wstring latest = L"/api/train?limit=1";
+    std::string body;
+    // On a quiet train the reply is just []. The 'after' page starts
+    // with the *oldest* new car, so jump straight to the end on a hit.
+    if (after > 0)
+    {
+        if (!Request(latest + L"&after=" + std::to_wstring(after), body) ||
+            body.empty())
+            return Unavailable;
+        if (body == "[]")
+            return after;
+        body.clear();
+    }
+    if (!Request(latest, body))
+        return Unavailable;
+    if (body == "[]")
+        return 0;
+    const auto feed = Decode(body, 0);
+    return feed.cars.size() == 1 ? feed.cars.front().number : Unavailable;
 }
 
 Feed Fetch(Number start, Number before)
