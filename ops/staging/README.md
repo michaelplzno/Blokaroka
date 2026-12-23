@@ -24,9 +24,22 @@ Windows saves a private `.blokticket` under `%LOCALAPPDATA%\Blokaroka\TrainTicke
 
 Drop a ticket on the [loading platform](https://staging.blokaroka.com/#build) to check status, retry with the same ticket, get a public link or withdraw. Players can also preview and send an exported train car JSON file there. Sending an exported copy cannot change a running desktop. Save a private copy of browser tickets before clearing browser storage. See [ownership and retention](../../server/README.md#shared-shipments).
 
+## Review in the browser
+
+1. On the Windows computer with operator access, double-click [Review.cmd](Review.cmd). It opens the [review station](https://staging.blokaroka.com/admin) and prints a one-time code in the terminal. Paste that code into the page and choose **Sign in**. Keep the code private.
+2. In **Pending builds**, compare the oldest creations with the [sharing rules](https://staging.blokaroka.com/#policy). **Approve** publishes one numbered car and shows its public link. **Decline** closes the submission. Both ask for confirmation.
+3. In **Reported cars**, check the preview and report reasons. **Dismiss reports** leaves the car in place. **Remove car** retires the public link after confirmation. You can also preview a public car by number at the bottom of the page.
+4. Use **Refresh** for new submissions. **Sign out** revokes the current browser session.
+
+The launcher uses the same `swg` SSH configuration and authorized `sudo` access as the server console. No shared password is distributed. A code works once for five minutes. A browser session lasts up to 12 hours. Restarting the staging service revokes all codes and sign-ins. A signed-out visitor can see the sign-in form. Only the private Unix socket can issue codes. To get a code from another authorized SSH client, run the following on the server.
+
+```sh
+sudo -n curl -fsS --unix-socket /run/blokaroka-staging/dock.sock -X POST http://127.0.0.1/local/review-code
+```
+
 ## Review on the server
 
-Sign in with an authorized SSH account. Run from the current release. There are no public reviewer routes.
+The original console commands remain available as a fallback. Sign in with an authorized SSH account and run from the current release.
 
 ```sh
 cd /opt/blokaroka-staging/current

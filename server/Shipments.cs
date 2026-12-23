@@ -10,7 +10,7 @@ public record Shipment(string State, long? Number)
     public string? Link => Number is long n ? $"/train/{n}" : null;
 }
 
-public record ReviewItem(long Number, string Reason, Cargo Cargo);
+public record ReviewItem(long Number, string Reason, Cargo Cargo, DateTimeOffset Received);
 
 public sealed partial class TrainStore
 {
@@ -118,30 +118,41 @@ public sealed partial class TrainStore
         return (long)cmd.ExecuteScalar()! == 1;
     }
 
-    // Review commands are only reachable from the server console. Never
-    // display ownership secrets or let a review supply replacement geometry.
-    public List<ReviewItem> Queue(bool reports)
+    // The console can print the whole queue. Browser reviewers see a few
+    // previews at a time. Neither view needs a builder's private ticket.
+    public List<ReviewItem> Queue(bool reports, int limit = -1, int skip = 0)
     {
         using var db = Open();
         using var cmd = db.CreateCommand();
         cmd.CommandText = reports
             ? """
-              SELECT car, group_concat(reason, ', '), cargo FROM reports
-              JOIN cars ON cars.number=reports.car GROUP BY car ORDER BY min(reported)
+              SELECT car, group_concat(reason, ', '), cargo, min(reported) FROM reports
+              JOIN cars ON cars.number=reports.car GROUP BY car ORDER BY min(reported), car
+              LIMIT $limit OFFSET $skip
               """
-            : "SELECT id, 'pending', cargo FROM shipments WHERE state='pending' ORDER BY id";
+            : """
+              SELECT id, 'pending', cargo, submitted FROM shipments WHERE state='pending'
+              ORDER BY id LIMIT $limit OFFSET $skip
+              """;
+        cmd.Parameters.AddWithValue("$limit", limit);
+        cmd.Parameters.AddWithValue("$skip", skip);
         using var rows = cmd.ExecuteReader();
         List<ReviewItem> result = [];
         while (rows.Read())
             result.Add(new(rows.GetInt64(0), rows.GetString(1),
-                Cargo.Parse(Encoding.UTF8.GetBytes(rows.GetString(2)))));
+                Cargo.Parse(Encoding.UTF8.GetBytes(rows.GetString(2))),
+                DateTimeOffset.FromUnixTimeSeconds(rows.GetInt64(3))));
         return result;
     }
 
     public Shipment? Decide(long id, bool approve) => Write<Shipment?>(cmd =>
     {
         cmd.Parameters.AddWithValue("$id", id);
-        cmd.CommandText = "SELECT cargo FROM shipments WHERE id=$id AND state='pending'";
+        // A reviewer can have a tab open across the expiry boundary.
+        cmd.CommandText = """
+            SELECT cargo FROM shipments WHERE id=$id AND state='pending'
+            AND submitted > unixepoch('now', '-14 days')
+            """;
         if (cmd.ExecuteScalar() is not string json)
             return null;
 

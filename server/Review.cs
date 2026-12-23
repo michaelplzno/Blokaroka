@@ -1,7 +1,7 @@
 namespace TaskbarExpress;
 
-// Reviewers use the host's existing SSH and service-account permissions.
-// There is no moderator token, password or review action in the web bundle.
+// The console remains available when the browser desk is offline.
+// Both routes use the same decisions and SQLite transactions.
 public static class Review
 {
     private static readonly string[] Palette =

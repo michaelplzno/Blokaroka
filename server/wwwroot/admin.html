@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Review station · Blokaroka</title>
+  <link rel="stylesheet" href="/train.css">
+  <link rel="stylesheet" href="/admin.css">
+  <script type="module" src="/admin.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">Blokaroka</a>
+    <a href="/#policy" target="_blank" rel="noopener">Sharing rules ↗</a>
+    <a href="/" target="_blank" rel="noopener">Train ↗</a>
+    <button id="logout" hidden>Sign out</button>
+  </header>
+  <main>
+    <div class="eyebrow">Taskbar Express &nbsp; / &nbsp; Staging</div>
+    <h1>Review station</h1>
+    <div id="notice" role="status" aria-live="polite">Checking sign-in…</div>
+    <form id="login" hidden>
+      <svg viewBox="-160 0 320 230" aria-hidden="true" id="welcome"></svg>
+      <div>
+        <h2>Reviewer sign-in</h2>
+        <p>On your Windows review computer, open <code>ops\staging\Review.cmd</code>. Enter the code it shows within five minutes.</p>
+        <label for="code">One-time code</label>
+        <input id="code" required maxlength="20" minlength="20" spellcheck="false" autocomplete="one-time-code" autocapitalize="characters">
+        <button class="yes">Sign in</button>
+      </div>
+    </form>
+    <section id="desk" hidden aria-label="Review queue">
+      <div class="controls">
+        <button id="pending" aria-pressed="true">Pending builds</button>
+        <button id="reports" aria-pressed="false">Reported cars</button>
+        <button id="refresh">Refresh</button>
+      </div>
+      <p id="guide"></p>
+      <div id="cards"></div>
+      <div class="controls">
+        <button id="previous" hidden>← Previous</button>
+        <button id="more" hidden>Next →</button>
+      </div>
+      <form id="lookup">
+        <label for="number">Find a public car</label>
+        <input id="number" type="number" min="1" max="9007199254740991" required placeholder="Car number">
+        <button>Preview</button>
+      </form>
+    </section>
+    <template id="card">
+      <article>
+        <svg viewBox="-160 0 320 230" role="img"></svg>
+        <div class="details">
+          <h2></h2>
+          <p class="when"></p>
+          <p class="reason"></p>
+          <div class="controls"></div>
+        </div>
+      </article>
+    </template>
+    <noscript>Enable JavaScript to sign in and review builds.</noscript>
+  </main>
+</body>
+</html>

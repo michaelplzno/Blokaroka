@@ -8,19 +8,9 @@ public static class ShippingApi
 {
     public static void Map(WebApplication app, TrainStore store)
     {
-        var limits = new Windows();
+        var limits = new RequestLimits();
         app.Lifetime.ApplicationStopped.Register(limits.Dispose);
-
-        // Nginx overwrites X-Real-IP. Trust it only on this host's staging
-        // listener. Keep addresses in bounded, temporary counters only.
-        string Source(HttpRequest request)
-        {
-            var peer = request.HttpContext.Connection.RemoteIpAddress;
-            if (app.Environment.IsStaging() && peer is not null && IPAddress.IsLoopback(peer) &&
-                IPAddress.TryParse(request.Headers["X-Real-IP"], out var source))
-                peer = source;
-            return peer?.ToString() ?? "local";
-        }
+        string Source(HttpRequest request) => RequestLimits.Source(app, request);
 
         var api = app.MapGroup("/api");
         api.AddEndpointFilter(async (context, next) =>
@@ -86,29 +76,40 @@ public static class ShippingApi
         var key = request.Headers["X-Train-Ticket"].ToString();
         return key.Length == 64 && key.All(char.IsAsciiHexDigitLower) ? key : null;
     }
+}
 
-    private sealed class Windows : IDisposable
+internal sealed class RequestLimits : IDisposable
+{
+    // Nginx overwrites X-Real-IP. Trust it only on this host's staging
+    // listener. Keep addresses in bounded, temporary counters only.
+    internal static string Source(WebApplication app, HttpRequest request)
     {
-        private readonly MemoryCache counters = new(new MemoryCacheOptions { SizeLimit = 20000 });
-        private sealed class Counter { public int Used; }
-
-        public bool Take(string key, int max, TimeSpan window)
-        {
-            lock (counters)
-            {
-                if (!counters.TryGetValue(key, out Counter? counter))
-                {
-                    if (counters.Count >= 20000)
-                        return false;
-                    counter = new Counter();
-                    counters.Set(key, counter, new MemoryCacheEntryOptions()
-                        .SetSize(1).SetAbsoluteExpiration(window));
-                }
-                return ++counter!.Used <= max;
-            }
-        }
-        public void Dispose() => counters.Dispose();
+        var peer = request.HttpContext.Connection.RemoteIpAddress;
+        if (app.Environment.IsStaging() && peer is not null && IPAddress.IsLoopback(peer) &&
+            IPAddress.TryParse(request.Headers["X-Real-IP"], out var source))
+            peer = source;
+        return peer?.ToString() ?? "local";
     }
+
+    private readonly MemoryCache counters = new(new MemoryCacheOptions { SizeLimit = 20000 });
+    private sealed class Counter { public int Used; }
+
+    public bool Take(string key, int max, TimeSpan window)
+    {
+        lock (counters)
+        {
+            if (!counters.TryGetValue(key, out Counter? counter))
+            {
+                if (counters.Count >= 20000)
+                    return false;
+                counter = new Counter();
+                counters.Set(key, counter, new MemoryCacheEntryOptions()
+                    .SetSize(1).SetAbsoluteExpiration(window));
+            }
+            return ++counter!.Used <= max;
+        }
+    }
+    public void Dispose() => counters.Dispose();
 }
 
 public sealed class PendingExpiry(TrainStore store) : BackgroundService

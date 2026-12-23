@@ -58,6 +58,9 @@ try
     TrainApi.Map(app, reopened);
     TrainApi.MapLocalDock(app, reopened);
     ShippingApi.Map(app, reopened);
+    var clock = new ReviewClock();
+    var sessions = new ReviewSessions(clock);
+    AdminApi.Map(app, reopened, sessions);
     await app.StartAsync();
     using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
 
@@ -110,6 +113,7 @@ try
     Check(delivered!.Single().Number == 1003, "Wrong departure number");
     await Page("limit=1", 1003);
     await ShippingTests.Run(client, reopened, dbPath, samples);
+    await AdminTests.Run(client, reopened, sessions, clock, cargo);
     await app.StopAsync();
     Console.WriteLine("Train fixtures, SQLite and HTTP checks passed.");
 }

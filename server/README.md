@@ -25,6 +25,8 @@ Each import adds a copy. Development accepts direct drops over loopback. [Stagin
 
 ## Shared shipments
 
+Staging reviewers can use the [review station](https://staging.blokaroka.com/admin). See [sign-in and review instructions](../ops/staging/README.md#review-in-the-browser). The browser API is enabled only on staging with the private operator socket configured.
+
 In Development and Staging, include `X-Blokaroka: 1` on every POST. The first three routes also require `X-Train-Ticket`, 32 random bytes encoded as 64 lowercase hex characters. Use a secure random generator and save the ticket with the original cargo **before** sending. Never put tickets in links, logs or Git. No account is needed. Anyone with the ticket controls that shipment. There is no account recovery.
 
 | POST | Effect |
@@ -118,7 +120,7 @@ Only published copies enter the public table. Removing a car subtracts it from a
 
 ```powershell
 dotnet run --project tests/server
-node --test tests/shipping_test.mjs
+node --test tests/shipping_test.mjs tests/admin_test.mjs
 ctest --test-dir build/train -C Release --output-on-failure
 ```
 

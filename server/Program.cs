@@ -60,6 +60,8 @@ app.MapGet("/train/{number:long}", (long number, IWebHostEnvironment env) =>
 TrainApi.Map(app, store);
 if (local || staging)
     ShippingApi.Map(app, store);
+if (staging && !string.IsNullOrEmpty(dock))
+    AdminApi.Map(app, store, new ReviewSessions());
 if (local)
     TrainApi.MapLocalDock(app, store);
 else if (!string.IsNullOrEmpty(dock))
