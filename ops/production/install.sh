@@ -51,6 +51,9 @@ if ! systemctl restart blokaroka || ! curl -fsS --retry 10 --retry-connrefused -
 fi
 systemctl enable blokaroka
 systemctl enable --now blokaroka-backup.timer
+if [[ -s /etc/blokaroka/review.env ]]; then
+    systemctl enable --now blokaroka-review.timer
+fi
 systemctl start blokaroka-backup.service
 
 # Bootstrap just the challenge path. Keep the TLS site across future releases.
