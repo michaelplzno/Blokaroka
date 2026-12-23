@@ -22,7 +22,11 @@ Blokaroka is a **free, open-source** desktop toy by Silverware Games. Build a to
 
 To flag an inappropriate creation, use **Report a car** below the [community train](https://blokaroka.com/?t=github#report). Select a reason and send the report to the reviewers.
 
-## Taskbar Express in 1.3.0
+## What's new in 1.3.1
+
+Drag a blok across a large desktop and only the areas it crosses need a redraw. Idle monitors get a break, and falling bloks move more consistently at different frame rates. See the [rendering and physics measurements](RENDERING.md).
+
+## Taskbar Express
 
 Calling the train from your desktop requires **1.3.0** or later. You can browse the [train](https://blokaroka.com/?t=github) in a browser even without installing the game.
 

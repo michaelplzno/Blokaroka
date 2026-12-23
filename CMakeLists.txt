@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Blokaroka VERSION 1.3.0 LANGUAGES CXX)
+project(Blokaroka VERSION 1.3.1 LANGUAGES CXX)
 
 # Box2D uses the static MSVC runtime. Choose the same default for the game
 # so both sides of the library boundary use the same allocator.
