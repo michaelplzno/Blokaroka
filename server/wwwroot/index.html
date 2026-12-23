@@ -13,7 +13,8 @@
       <path fill="#fb7659" d="M3 10h38v21H3zM8 4h9v6H8zM27 4h9v6h-9z"/>
       <path fill="#cc3f32" d="M3 25h38v6H3z"/><path fill="#ffab80" d="M3 10h38v4H3z"/>
     </svg>Blokaroka</a>
-    <a href="#build">How to build</a>
+    <a href="#build">Ship a build</a>
+    <a href="#tickets">My tickets</a>
     <a href="https://github.com/michaelplzno/Blokaroka">Source ↗</a>
   </header>
   <main>
@@ -33,6 +34,23 @@
         <button id="latest">Newest car</button>
         <button id="share" disabled>Copy link</button>
       </nav>
+      <details id="report">
+        <summary>Report a car</summary>
+        <form>
+          <label>Car number <input id="carNumber" type="number" min="1" required></label>
+          <label>Reason
+            <select id="reason" required>
+              <option value="">Choose a reason</option>
+              <option value="inappropriate">Inappropriate content</option>
+              <option value="harassment">Harassment</option>
+              <option value="spam">Spam</option>
+              <option value="other">Other concern</option>
+            </select>
+          </label>
+          <button>Send report</button>
+          <span role="status" id="reportResult"></span>
+        </form>
+      </details>
       <dl>
         <div><dt>Cars on the train</dt><dd id="cars">—</dd></div>
         <div><dt>Bloks aboard</dt><dd id="bloks">—</dd></div>
@@ -40,10 +58,36 @@
       </dl>
     </section>
     <section id="build">
-      <h2>Build a car of your own</h2>
-      <p>Snap together a creation up to 16 bloks wide and 12 rows tall. Click the railway signal in the Windows preview and grab a creation from a passing car.</p>
-      <p id="shipping">This test train carries sample builds. Public submissions are closed. Your desktop builds stay on your PC.</p>
-      <p><a href="https://github.com/michaelplzno/Blokaroka#compiling-guide">Build the Windows game</a> or <a href="https://silverwaregames.com/swg/post-16/">visit Silverware Games</a>.</p>
+      <div>
+        <div class="eyebrow">Loading platform</div>
+        <h2>Send a creation</h2>
+        <p id="shipping">In the Windows sharing preview, drag a build onto the striped flatcar. When the lamps turn green, hold <b>Shift</b> until the sign says “Release for public review” and let go. Without Shift you get a practice ride.</p>
+        <p>Or choose <b>Taskbar Express → Export train car</b> in the game and drop the JSON file here.</p>
+        <p>A car fits 16 bloks across and 12 rows high. After review, anyone can see your creation and grab a copy. Use your private ticket to withdraw it.</p>
+        <p><a href="#policy">Sharing rules</a> · <a href="https://github.com/michaelplzno/Blokaroka#compiling-guide">Windows source</a> · <a href="https://silverwaregames.com/swg/post-16/">Silverware Games</a></p>
+      </div>
+      <div id="platform">
+        <svg id="preview" viewBox="-160 0 320 230" role="img" aria-label="Empty flatcar"></svg>
+        <div id="dropHint">Drop a build or ticket here</div>
+        <input hidden type="file" id="file" accept=".json,.blokticket">
+        <button id="choose">Choose a file</button>
+        <button hidden id="send">Send for public review</button>
+        <button hidden id="cancel">Cancel</button>
+        <div id="notice" role="status"></div>
+      </div>
+    </section>
+    <section id="tickets">
+      <h2>My tickets</h2>
+      <p>Save a private copy of your browser tickets before clearing site data. Drop a .blokticket file on the <a href="#build">loading platform</a> to check or withdraw a delivery.</p>
+      <p>Windows saves tickets in <code>%LOCALAPPDATA%\Blokaroka\TrainTickets</code>. In the sharing preview, Ctrl-click the signal and choose a ticket to grab your build again, even offline. This keeps the original shipment on the train.</p>
+      <div id="ticketList"></div>
+    </section>
+    <section id="policy">
+      <h2>Sharing rules</h2>
+      <p>Send your own all-ages builds. No hateful, sexual or harassing imagery, personal information or spam. Use Report a car to flag a problem by number.</p>
+      <p>Reviewers see the shape, colors and connections. Approved cars show those bloks, their number and publication time. No desktop images, filenames, chat or account names travel with a build. Removing a car stops future visits. People keep copies they already grabbed.</p>
+      <p>Anyone with your ticket can withdraw your car. Keep it private. Pending builds expire after 14 days. We keep approved builds until removal and discard closed submissions’ geometry. A ticket hash, build fingerprint, time and decision remain to prevent repeat deliveries. Reports stay until resolved. Up to 30 backup snapshots may still contain older data.</p>
+      <p>We use network addresses to limit traffic to six new shipments and ten reports per address in ten minutes. This staging train may be reset.</p>
     </section>
   </main>
 </body>

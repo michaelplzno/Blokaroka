@@ -6,7 +6,7 @@ namespace TaskbarExpress;
 public record Car(long Number, DateTimeOffset PublishedAt, JsonElement Cargo);
 public record Totals(long Cars, long Bloks, long CarsLast24Hours);
 
-public sealed class TrainStore
+public sealed partial class TrainStore
 {
     private readonly string connectionString;
 
@@ -27,6 +27,22 @@ public sealed class TrainStore
                 cargo TEXT NOT NULL,
                 studs INTEGER NOT NULL CHECK(studs BETWEEN 1 AND 192)
             );
+            CREATE TABLE IF NOT EXISTS shipments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ticket TEXT NOT NULL UNIQUE,
+                fingerprint TEXT NOT NULL,
+                submitted INTEGER NOT NULL,
+                state TEXT NOT NULL CHECK(state IN ('pending','approved','declined','withdrawn','removed','expired')),
+                cargo TEXT,
+                car INTEGER UNIQUE
+            );
+            CREATE INDEX IF NOT EXISTS review_queue ON shipments(state, submitted);
+            CREATE TABLE IF NOT EXISTS reports (
+                car INTEGER NOT NULL,
+                reason TEXT NOT NULL,
+                reported INTEGER NOT NULL,
+                PRIMARY KEY(car, reason)
+            );
             """;
         command.ExecuteNonQuery();
     }
@@ -41,7 +57,13 @@ public sealed class TrainStore
     public long Publish(Cargo car, DateTimeOffset now)
     {
         using var db = Open();
+        return Publish(db, null, car, now);
+    }
+
+    private static long Publish(SqliteConnection db, SqliteTransaction? transaction, Cargo car, DateTimeOffset now)
+    {
         using var cmd = db.CreateCommand();
+        cmd.Transaction = transaction;
         // Finish the write before opening a reader. last_insert_rowid()
         // belongs to this connection, even if another writer commits first.
         cmd.CommandText = """
@@ -54,14 +76,7 @@ public sealed class TrainStore
         return (long)cmd.ExecuteScalar()!;
     }
 
-    public void Remove(long number)
-    {
-        using var db = Open();
-        using var cmd = db.CreateCommand();
-        cmd.CommandText = "DELETE FROM cars WHERE number = $number";
-        cmd.Parameters.AddWithValue("$number", number);
-        cmd.ExecuteNonQuery();
-    }
+    public bool Remove(long number) => Write(cmd => RemoveCar(cmd, number, "removed"));
 
     public Totals Stats(DateTimeOffset now)
     {

@@ -47,8 +47,20 @@ Run `./server/Preview.ps1` with the .NET 9 SDK to browse three sample builds at
 [localhost](http://127.0.0.1:5274/). See the [train guide](server/README.md)
 to add your own exports, inspect the blok grid or run the server tests.
 
-For the shared test train, see the [staging playtest guide](ops/staging/README.md).
-The default Windows build keeps using the local preview.
+## Ship a build to the shared train
+
+Drop an exported train car JSON file on the [staging loading platform](https://staging.blokaroka.com/#build).
+Check the preview and choose **Send for public review**. Approved builds
+get a numbered car. Anyone can grab a copy while the shared car stays full.
+
+To ship directly from Windows, [build the staging client](ops/staging/README.md)
+and run `./ops/staging/Play.ps1 -Share`. Drag a build onto the striped flatcar,
+wait for green lamps, then hold **Shift** until the sign changes and release
+the mouse. The build leaves your desktop. Without Shift it takes a practice ride.
+
+Keep your private ticket. **Ctrl-click the signal** to recover a local copy,
+or open the ticket on the hub to check status, get your link or withdraw.
+Ordinary launches keep using the local preview.
 
 ## What’s new in 1.2.0
 

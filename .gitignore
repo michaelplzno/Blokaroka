@@ -342,6 +342,8 @@ healthchecksdb
 # Ignore build directory and CMake generated files
 /build/
 /server/*.sqlite*
+# Private proof of ownership and local copies of shipped builds
+*.blokticket
 CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake

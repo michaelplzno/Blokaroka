@@ -5,9 +5,16 @@ using System.Net.Sockets;
 var builder = WebApplication.CreateBuilder(args);
 var local = builder.Environment.IsDevelopment();
 var staging = builder.Environment.IsStaging();
+if (staging)
+    builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 var path = builder.Configuration["TrainDb"] ??
     (local ? "train.local.sqlite" : throw new InvalidOperationException("Set TrainDb to a persistent SQLite file."));
 var store = new TrainStore(path);
+if (builder.Configuration["Review"] is string action)
+{
+    Environment.ExitCode = Review.Run(store, action, builder.Configuration["Number"]);
+    return;
+}
 
 // Staging uses two separate listeners. Only the private Unix socket can
 // receive a shipment from an operator's SSH tunnel. Nginx uses TCP.
@@ -32,12 +39,27 @@ if (builder.Configuration["ImportCar"] is string file)
     return;
 }
 
+builder.Services.AddSingleton(store);
+builder.Services.AddHostedService<PendingExpiry>();
 var app = builder.Build();
+app.Use(async (context, next) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    await next();
+});
 app.UseDefaultFiles();
 app.UseStaticFiles();
-app.MapGet("/train/{number:long}", (IWebHostEnvironment env) =>
-    Results.File(Path.Combine(env.WebRootPath, "index.html"), "text/html"));
+app.MapGet("/train/{number:long}", (long number, IWebHostEnvironment env) =>
+{
+    // Let the hub explain missing cars and keep browsing usable, while
+    // also returning a real 404 to crawlers and shared-link clients.
+    bool exists = number > 0 && store.Browse(null, null, number, 1).Count != 0;
+    return Results.Content(File.ReadAllText(Path.Combine(env.WebRootPath, "index.html")),
+        "text/html", statusCode: exists ? 200 : 404);
+});
 TrainApi.Map(app, store);
+if (local || staging)
+    ShippingApi.Map(app, store);
 if (local)
     TrainApi.MapLocalDock(app, store);
 else if (!string.IsNullOrEmpty(dock))

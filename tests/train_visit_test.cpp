@@ -4,6 +4,7 @@
 #include "offscreen_scene.h"
 #include <algorithm>
 #include <cstdio>
+#include <filesystem>
 #include <roapi.h>
 
 volatile bool g_bIsAppAlive = true;
@@ -134,7 +135,9 @@ std::string Snapshot()
 void CheckDesktop(const Train::Feed &feed, const std::string &mode)
 {
     const bool offline = mode == "--ship-offline";
-    const bool ship = mode == "--ship" || offline;
+    const bool share = mode == "--share";
+    const bool ship = mode == "--ship" || offline || share;
+    Check(!share || Train::Sharing(), "--share requires staging-share");
     auto instance = GetModuleHandleW(nullptr);
     Check(RENDER.InitRenderer(instance), "Renderer");
     PHYSICS.Init();
@@ -201,7 +204,7 @@ void CheckDesktop(const Train::Feed &feed, const std::string &mode)
         Check(!ride.Active() && before == Snapshot(), "Watching changed save");
     }
 
-    // At mid-crossing the first car is 95 logical pixels left of center.
+    // At mid-crossing the first car is fully visible.
     // Aim at the middle of the rocket and send only local window messages.
     ride.Begin(feed, monitor, 1000);
     auto now = 1000 + ULONGLONG(route.seconds * 500);
@@ -241,8 +244,10 @@ void CheckDesktop(const Train::Feed &feed, const std::string &mode)
               GAMESTATE.m_vpoBloks[1]->GetY() <
                   layout.ScreenToVirtual(point.x, point.y).y - 100,
           "Grabbed build did not follow cursor");
-    // Only run this mode against a disposable local service. A real
-    // mouse-up over the loading bay will ship the entire rocket.
+    // --ship needs a disposable local service. --share explicitly sends
+    // the bundled rocket for staging review. Change Shift only on this
+    // private desktop's input queue, never on the player's desktop.
+    BYTE keys[256]{};
     if (ship)
     {
         ride.Tick(layout, GetTickCount64());
@@ -255,9 +260,20 @@ void CheckDesktop(const Train::Feed &feed, const std::string &mode)
         ScreenToClient(RENDER.hWnd, &bay);
         drag = MAKELPARAM(bay.x, bay.y);
         SendMessageW(RENDER.hWnd, WM_MOUSEMOVE, MK_LBUTTON, drag);
+        if (share)
+        {
+            Check(GetKeyboardState(keys), "Keyboard state");
+            keys[VK_SHIFT] = 0x80;
+            Check(SetKeyboardState(keys), "Press Shift");
+        }
         ride.Tick(layout, GetTickCount64() + 100);
     }
     SendMessageW(RENDER.hWnd, WM_LBUTTONUP, 0, drag);
+    if (share)
+    {
+        keys[VK_SHIFT] = 0;
+        Check(SetKeyboardState(keys), "Release Shift");
+    }
     Check(!GetCapture() && GAMESTATE.GetState() == GameState::GS_Static,
           "Mouse release failed");
     if (ship)
@@ -276,7 +292,7 @@ void CheckDesktop(const Train::Feed &feed, const std::string &mode)
             Sleep(5);
         }
         Check(ride.Active() && !ride.Loading() &&
-                  (ride.Status() != nullptr) == offline &&
+                  (ride.Status() != nullptr) == (offline || share) &&
                   GAMESTATE.m_vpoBloks.size() == 1,
               "Shipment failed or left a duplicate");
         Check(FindWindowW(L"BlokarokaDock", nullptr) == nullptr &&
@@ -362,7 +378,8 @@ int main(int argc, char **argv)
 {
     std::string mode = argc > 1 ? argv[1] : "";
     if (mode == "--desktop" || mode == "--live" || mode == "--ship" ||
-        mode == "--ship-offline")
+        mode == "--ship-offline" || mode == "--share" ||
+        mode == "--pickup-rocket")
     {
         auto name = L"TrainTest" + std::to_wstring(GetCurrentProcessId());
         auto desktop = CreateDesktopW(name.c_str(), nullptr, nullptr, 0,
@@ -373,8 +390,33 @@ int main(int argc, char **argv)
     Check(SUCCEEDED(RoInitialize(RO_INIT_MULTITHREADED)), "WinRT");
     auto feed = Train::Samples();
     Check(feed.cars.size() == 3, "Missing bundled samples");
-    if (mode == "--desktop" || mode == "--ship" || mode == "--ship-offline")
+    if (mode == "--desktop" || mode == "--ship" || mode == "--ship-offline" ||
+        mode == "--share")
         CheckDesktop(feed, mode);
+    else if (mode == "--recover" && argc == 3)
+    {
+        auto saved = Train::Recover(std::filesystem::path(argv[2]).wstring());
+        Check(saved.cars.size() == 1 && !saved.cars.front().number &&
+                  saved.cars.front().pieces == feed.cars.front().pieces,
+              "Ticket did not recover the original rocket");
+    }
+    else if (mode == "--pickup-rocket" && argc == 3)
+    {
+        // Run in a separate process after approving the staging fixture.
+        // Check the actual published car before and after a direct grab.
+        const auto number = std::stoll(argv[2]);
+        auto published = Train::Fetch(number);
+        Check(!published.cars.empty() &&
+                  published.cars.front().number == number &&
+                  published.cars.front().pieces == feed.cars.front().pieces,
+              "Published rocket missing");
+        published.cars.resize(1);
+        CheckDesktop(published, mode);
+        auto again = Train::Fetch(number);
+        Check(!again.cars.empty() &&
+                  again.cars.front().pieces == feed.cars.front().pieces,
+              "Grab emptied the shared car");
+    }
     else if (mode == "--offline")
     {
         auto demo = Train::Fetch(0);

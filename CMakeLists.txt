@@ -22,7 +22,7 @@ add_library(blokaroka_engine STATIC
     src/TrainVisit.cpp
 )
 target_compile_features(blokaroka_engine PUBLIC cxx_std_17)
-target_link_libraries(blokaroka_engine PUBLIC box2d PRIVATE windowsapp winhttp)
+target_link_libraries(blokaroka_engine PUBLIC box2d PRIVATE windowsapp winhttp bcrypt)
 if(MSVC)
     # Check floating-point JSON values before converting them to integers.
     set_source_files_properties(src/TrainFeed.cpp PROPERTIES COMPILE_OPTIONS "/fp:precise")

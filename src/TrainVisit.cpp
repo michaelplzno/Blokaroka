@@ -37,6 +37,52 @@ LayoutPoint Center(const MonitorInfo &monitor)
     const auto &r = monitor.bounds;
     return {r.left + r.Width() / 2, r.top + r.Height() / 2};
 }
+
+// A small sign sits above the wagon during loading. After the server
+// accepts a shipment, move the sign above the engine to clear the cargo.
+enum class Sign
+{
+    Practice,
+    Ready,
+    Pending
+};
+bool PlatformSign(Image &image, double scale, Sign sign)
+{
+    auto px = [scale](int value) { return int(std::round(value * scale)); };
+    const bool pending = sign == Sign::Pending;
+    RECT area{px(pending ? 4 : 139), px(3), px(pending ? 185 : 377), px(55)};
+    if (area.right > image.width || area.bottom > image.height)
+        return false;
+    const wchar_t *label = L"Practice ride\nHold Shift for public review";
+    if (sign == Sign::Ready)
+        label = L"Release for public review\nWithdraw with your private ticket";
+    if (pending)
+        label = L"Sent for review\nCtrl-click signal to recover";
+    auto old = SelectObject(image.hdc, image.hBitmap);
+    auto font =
+        CreateFontW(-px(13), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
+                    DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, L"Segoe UI");
+    auto prior = SelectObject(image.hdc, font);
+    SetDCBrushColor(image.hdc,
+                    sign == Sign::Practice ? RGB(22, 32, 57) : RGB(21, 91, 68));
+    FillRect(image.hdc, &area, (HBRUSH)GetStockObject(DC_BRUSH));
+    SetBkMode(image.hdc, TRANSPARENT);
+    SetTextColor(image.hdc, RGB(255, 239, 175));
+    RECT text = area;
+    text.top += px(7);
+    const bool drawn =
+        DrawTextW(image.hdc, label, -1, &text, DT_CENTER | DT_NOPREFIX) > 0;
+    SelectObject(image.hdc, prior);
+    DeleteObject(font);
+    SelectObject(image.hdc, old);
+    GdiFlush();
+    // GDI writes RGB only. Restore opacity within the sign, keeping the
+    // rest of the layered window transparent for desktop clicks.
+    for (int y = area.top; y < area.bottom; ++y)
+        for (int x = area.left; x < area.right; ++x)
+            image.pPixels[y * image.pitch + x * 4 + 3] = 255;
+    return drawn;
+}
 } // namespace
 
 bool Visit::Surface::Create(Role role, const Route &route)
@@ -144,7 +190,9 @@ void Visit::Begin(Feed cars, const MonitorInfo &monitor, ULONGLONG now)
     first = feed.cars.front().number;
     started = now;
     lastFrame = 0;
-    status = feed.samples ? L"Offline sample train" : nullptr;
+    status = feed.pending   ? L"Awaiting review · Ctrl-click signal to recover"
+             : feed.samples ? L"Offline sample train"
+                            : nullptr;
 }
 
 void Visit::ClickSignal(HWND window, bool hide)
@@ -159,6 +207,36 @@ void Visit::ClickSignal(HWND window, bool hide)
         return;
     }
     const auto &layout = RENDER.GetLayout();
+    if (Sharing() && GetKeyState(VK_CONTROL) < 0)
+    {
+        const auto folder = TicketFolder();
+        wchar_t path[MAX_PATH]{};
+        OPENFILENAMEW pick{};
+        pick.lStructSize = sizeof(pick);
+        pick.hwndOwner = window;
+        pick.lpstrFile = path;
+        pick.nMaxFile = ARRAYSIZE(path);
+        pick.lpstrTitle = L"Call back a build from your private ticket";
+        pick.lpstrFilter = L"Private train tickets\0*.blokticket\0";
+        pick.lpstrInitialDir = folder.c_str();
+        pick.Flags = OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR;
+        if (!GetOpenFileNameW(&pick))
+            return;
+        target = Center(layout.Monitor(layout.PrimaryIndex()));
+        started = GetTickCount64();
+        try
+        {
+            download =
+                std::async(std::launch::async, Recover, std::wstring(path));
+            waiting = true;
+            dock.Close();
+        }
+        catch (const std::exception &)
+        {
+            status = L"Couldn't open ticket";
+        }
+        return;
+    }
     dockState = DockState::Calling;
     GAMESTATE.PlayAttach();
     Call(layout.Monitor(layout.PrimaryIndex()));
@@ -169,6 +247,7 @@ void Visit::StartDrag(LayoutPoint at)
     // A click on a blok already in the corner must never ship it.
     grip = at;
     moved = false;
+    shareArmed = false;
 }
 
 bool Visit::OverWagon(POINT screen) const
@@ -234,7 +313,17 @@ void Visit::Park(const MonitorLayout &layout, ULONGLONG now)
     }
     PaintDock(reinterpret_cast<unsigned *>(dock.bitmap.pPixels), dockRoute,
               dockState, now / 1000.0);
-    dock.Present(dockRoute, monitor.work.right - dockRoute.width);
+    shareArmed = false;
+    if (dragging && Sharing())
+    {
+        const bool ready =
+            dockState == DockState::Ready && GetKeyState(VK_SHIFT) < 0;
+        shareArmed = PlatformSign(dock.bitmap, dockRoute.scale,
+                                  ready ? Sign::Ready : Sign::Practice) &&
+                     ready;
+    }
+    if (!dock.Present(dockRoute, monitor.work.right - dockRoute.width))
+        shareArmed = false;
 }
 
 void Visit::Drop(POINT screen)
@@ -252,7 +341,12 @@ void Visit::Drop(POINT screen)
     // travels to the worker, never live bloks or desktop coordinates.
     try
     {
-        download = std::async(std::launch::async, Ship, std::move(copy.json));
+        // Both the last visible sign and the release must agree. Pressing
+        // Shift for a single stray frame cannot make a build public.
+        const bool publish =
+            shareArmed && Sharing() && GetKeyState(VK_SHIFT) < 0;
+        download = std::async(std::launch::async, publish ? Submit : Ship,
+                              std::move(copy.json));
         target = {screen.x, screen.y};
         started = GetTickCount64();
         waiting = outbound = true;
@@ -316,6 +410,12 @@ void Visit::Tick(const MonitorLayout &layout, ULONGLONG now)
         // Never display a cancelled request or a response delayed by sleep.
         if (waiting && now - started < 10000)
         {
+            if (outbound && result.cars.empty())
+            {
+                Dismiss();
+                status = L"Build returned · Check your ticket before retrying";
+                return;
+            }
             Begin(std::move(result), display, now);
             // A shipment starts at the platform, already fully on screen.
             if (outbound && train.window)
@@ -354,6 +454,8 @@ void Visit::Tick(const MonitorLayout &layout, ULONGLONG now)
     sourceX = std::max(0, work.left - origin);
     Paint(reinterpret_cast<unsigned *>(train.bitmap.pPixels), route, feed,
           time);
+    if (feed.pending)
+        PlatformSign(train.bitmap, route.scale, Sign::Pending);
     // The cargo moves with its window. Only repaint on pickup or resize.
     if (cargoChanged)
     {

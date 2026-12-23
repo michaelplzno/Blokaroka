@@ -1,6 +1,6 @@
 # Taskbar Express staging
 
-The test gallery and read API use [staging.blokaroka.com](https://staging.blokaroka.com/). This is a separate service and SQLite file. Never copy a player's local preview database here. Public submissions stay disabled. The main domain and www stay on the existing redirect.
+The [staging train](https://staging.blokaroka.com/) accepts builds for manual review. It has a separate service and SQLite file. Never copy a player's local preview database here. The main domain and www stay on the existing redirect.
 
 ## Windows playtest
 
@@ -16,7 +16,31 @@ Click the railway signal. Compare the passing builds to [car 2](https://staging.
 
 For an automated read check in a fresh PowerShell session, set `$env:BLOKAROKA_TRAIN='staging'` and run `build/staging/windows/Release/train_visit_test.exe --live`. The test runs on a private Windows desktop and fails if the train falls back to offline samples.
 
-## Test deliveries
+## Share a creation
+
+Run `./ops/staging/Play.ps1 -Share` to opt into shipping for one session (`BLOKAROKA_TRAIN=staging-share`). Drag a connected build onto the flatcar. When the lamps turn green, hold Shift until the sign changes and release the mouse. A normal drop is still a practice ride. A matching pending receipt lets the train take the original off the desktop. The build returns if the request fails. Check your ticket before retrying in case the response was lost.
+
+Windows saves a private `.blokticket` under `%LOCALAPPDATA%\Blokaroka\TrainTickets` before sending. Ctrl-click the signal in sharing mode and choose the file to bring back a local copy on a passing train, including after a decline or restart. Grab it like any other build. Recovery works offline and leaves the shared car alone.
+
+Drop a ticket on the [loading platform](https://staging.blokaroka.com/#build) to check status, retry with the same ticket, get a public link or withdraw. Players can also preview and send an exported train car JSON file there. Sending an exported copy cannot change a running desktop. Save a private copy of browser tickets before clearing browser storage. See [ownership and retention](../../server/README.md#shared-shipments).
+
+## Review on the server
+
+Sign in with an authorized SSH account. Run from the current release. There are no public reviewer routes.
+
+```sh
+cd /opt/blokaroka-staging/current
+review_train() {
+    sudo -n -u blokaroka-stg ./Train --environment Staging \
+        --TrainDb /var/lib/blokaroka-staging/train.sqlite --Review "$@"
+}
+review_train queue
+review_train reports
+```
+
+Inspect the colored preview against the [sharing rules](https://staging.blokaroka.com/#policy). Use `review_train approve --Number N` or `review_train decline --Number N` with the **submission ID** in the queue. Approval prints the new public link. Use `review_train remove --Number N` or `review_train dismiss --Number N` with a **public car number** to remove the build or clear its reports. Report reasons are grouped by car. Reports alone never remove a car.
+
+## Private fixture imports
 
 Treat all staging cars as publicly visible. Use reviewed fixtures only. The staging process listens on loopback TCP port 5274 for Nginx and on a private Unix socket for test deliveries. Even a loopback POST with the desktop header must be rejected on TCP. The operator can send one fixture through SSH from the repository root. Each successful submission adds a new car, so check the newest car before retrying.
 
@@ -24,7 +48,7 @@ Treat all staging cars as publicly visible. Use reviewed fixtures only. The stag
 Get-Content tests/cars/evergreen.json -Raw | ssh swg 'sudo -n curl --unix-socket /run/blokaroka-staging/dock.sock -fsS -H "Content-Type: application/json" -H "X-Blokaroka-Dock: 1" --data-binary @- http://127.0.0.1/local/dock'
 ```
 
-For a trusted operator with access to the socket, forward `127.0.0.1:15275` to `/run/blokaroka-staging/dock.sock` over SSH and run `./ops/staging/Play.ps1 -Operator`. The service directory is private by default. Use the SSH command above if the SSH account lacks socket access. Never expose the socket on a network interface. A matching receipt removes the shipped build from the operator's desktop.
+Never expose the socket on a network interface. Player submissions must go through review.
 
 ## Release
 

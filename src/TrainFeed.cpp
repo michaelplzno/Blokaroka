@@ -3,11 +3,17 @@
 #include "TrainCar.h"
 #include "resource.h"
 
+// The SDK needs Windows types before bcrypt.h.
+#include <windows.h>
+
 #include <algorithm>
+#include <bcrypt.h>
 #include <cmath>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
 #include <memory>
-#include <windows.h>
+#include <shlobj.h>
 #include <winhttp.h>
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -100,25 +106,25 @@ bool ReadCargo(JsonObject const &cargo, Car &car)
 
 using Handle = std::unique_ptr<void, decltype(&WinHttpCloseHandle)>;
 
-// Default visits stay on this PC. A staging playtest can read the HTTPS
-// feed. Only an operator with a separate SSH tunnel can send test cars.
-// Never send desktop cargo to a public HTTP endpoint.
+// Only the deliberate public drop carries a ticket. A practice ride
+// must never fall through to either the public or the local dock.
 bool Request(const std::wstring &path, std::string &body,
-             const std::string *cargo = nullptr)
+             const std::string *cargo = nullptr, const std::string &ticket = {})
 {
     wchar_t mode[32]{};
-    const auto lengthRead = GetEnvironmentVariableW(
-        L"BLOKAROKA_TRAIN", mode, ARRAYSIZE(mode));
+    const auto lengthRead =
+        GetEnvironmentVariableW(L"BLOKAROKA_TRAIN", mode, ARRAYSIZE(mode));
     if (lengthRead >= ARRAYSIZE(mode))
         return false;
-    const bool sender = wcscmp(mode, L"staging-operator") == 0;
-    const bool staging = sender || wcscmp(mode, L"staging") == 0;
-    const bool https = staging && !cargo;
-    if (staging && cargo && !sender)
-        return false; // An unnumbered ride returns the build after the trip.
+    const bool sharing = wcscmp(mode, L"staging-share") == 0;
+    const bool https = sharing || wcscmp(mode, L"staging") == 0 ||
+                       wcscmp(mode, L"staging-operator") == 0;
+    if (!ticket.empty() && (!sharing || path != L"/api/shipments"))
+        return false;
+    if (https && cargo && ticket.empty())
+        return false;
     const auto address = https ? L"staging.blokaroka.com" : L"127.0.0.1";
-    const INTERNET_PORT port = https ? INTERNET_DEFAULT_HTTPS_PORT
-                                     : sender ? 15275 : 5274;
+    const INTERNET_PORT port = https ? INTERNET_DEFAULT_HTTPS_PORT : 5274;
     Handle session(WinHttpOpen(L"Blokaroka/TaskbarExpress",
                                WINHTTP_ACCESS_TYPE_NO_PROXY, nullptr, nullptr,
                                0),
@@ -136,14 +142,18 @@ bool Request(const std::wstring &path, std::string &body,
                    WinHttpCloseHandle);
     DWORD disabled = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES |
                      WINHTTP_DISABLE_AUTHENTICATION;
-    const auto headers =
+    std::wstring headers =
         cargo ? L"Content-Type: application/json\r\nX-Blokaroka-Dock: 1\r\n"
               : L"Cache-Control: no-cache\r\n";
+    if (!ticket.empty())
+        headers = L"Content-Type: application/json\r\nX-Blokaroka: "
+                  L"1\r\nX-Train-Ticket: " +
+                  std::wstring(ticket.begin(), ticket.end()) + L"\r\n";
     const DWORD length = cargo ? static_cast<DWORD>(cargo->size()) : 0;
     if (!request ||
         !WinHttpSetOption(request.get(), WINHTTP_OPTION_DISABLE_FEATURE,
                           &disabled, sizeof(disabled)) ||
-        !WinHttpSendRequest(request.get(), headers, -1,
+        !WinHttpSendRequest(request.get(), headers.c_str(), -1,
                             cargo ? const_cast<char *>(cargo->data()) : nullptr,
                             length, length, 0) ||
         !WinHttpReceiveResponse(request.get(), nullptr))
@@ -252,6 +262,104 @@ struct Apartment
     }
 };
 
+bool Sharing()
+{
+    wchar_t mode[32]{};
+    return GetEnvironmentVariableW(L"BLOKAROKA_TRAIN", mode, ARRAYSIZE(mode)) <
+               ARRAYSIZE(mode) &&
+           wcscmp(mode, L"staging-share") == 0;
+}
+
+std::wstring TicketFolder()
+{
+    wchar_t local[MAX_PATH]{};
+    if (FAILED(
+            SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, local)))
+        return {};
+    return std::wstring(local) + L"\\Blokaroka\\TrainTickets";
+}
+
+// Save the exact load before sending anything. This is independent of both
+// the desktop layout and Steam Cloud. No token appears in the filename.
+static std::string WriteTicket(const std::string &cargo)
+{
+    const auto folder = TicketFolder();
+    if (folder.empty())
+        return {};
+    std::filesystem::create_directories(folder);
+    unsigned char random[32]{};
+    if (BCryptGenRandom(nullptr, random, sizeof(random),
+                        BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0)
+        return {};
+    std::string ticket;
+    constexpr char hex[] = "0123456789abcdef";
+    for (auto byte : random)
+    {
+        ticket += hex[byte >> 4];
+        ticket += hex[byte & 15];
+    }
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    wchar_t name[96]{};
+    swprintf_s(name, L"\\Train-%04u%02u%02u-%02u%02u%02u-%03u.blokticket",
+               now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute,
+               now.wSecond, now.wMilliseconds);
+    const auto path = folder + name;
+    const auto data = "{\"ticket\":\"" + ticket + "\",\"cargo\":" + cargo + "}";
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
+                              CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return {};
+    DWORD written{};
+    const bool saved =
+        WriteFile(file, data.data(), DWORD(data.size()), &written, nullptr) &&
+        written == data.size() && FlushFileBuffers(file);
+    CloseHandle(file);
+    return saved ? ticket : std::string{};
+}
+
+Feed Submit(std::string cargo)
+{
+    Apartment apartment;
+    Car car{};
+    if (!Sharing() ||
+        !ReadCargo(JsonObject::Parse(winrt::to_hstring(cargo)), car))
+        return {};
+    const auto ticket = WriteTicket(cargo);
+    std::string body;
+    JsonObject reply;
+    if (ticket.empty() || !Request(L"/api/shipments", body, &cargo, ticket) ||
+        !JsonObject::TryParse(winrt::to_hstring(body), reply) ||
+        reply.GetNamedString(L"receipt") != winrt::to_hstring(ticket) ||
+        reply.GetNamedString(L"state") != L"pending")
+        return {};
+    Feed departure;
+    departure.pending = true;
+    departure.cars.push_back(std::move(car));
+    return departure;
+}
+
+// A ticket also holds the player's original construction. This trip
+// stays local and works after a decline, server outage or relaunch.
+Feed Recover(std::wstring file)
+{
+    Apartment apartment;
+    std::ifstream input(std::filesystem::path(file), std::ios::binary);
+    char bytes[9217]{};
+    input.read(bytes, sizeof(bytes));
+    JsonObject data;
+    if (!input.eof() ||
+        !JsonObject::TryParse(
+            winrt::to_hstring(std::string(bytes, size_t(input.gcount()))),
+            data))
+        return {};
+    Feed saved;
+    Car car{};
+    if (ReadCargo(data.GetNamedObject(L"cargo"), car))
+        saved.cars.push_back(std::move(car));
+    return saved;
+}
+
 Feed Ship(std::string cargo)
 {
     Apartment apartment;
@@ -264,7 +372,8 @@ Feed Ship(std::string cargo)
     {
         // Only retire the desktop build for a matching numbered receipt.
         auto receipt = Decode(body, 0);
-        if (receipt.cars.size() != 1 || receipt.cars.front().pieces != car.pieces)
+        if (receipt.cars.size() != 1 ||
+            receipt.cars.front().pieces != car.pieces)
             return {};
         return receipt;
     }

@@ -1,3 +1,4 @@
+import { setupShipping } from './shipping.js';
 // The API keeps colors as stable IDs. Match the desktop palette exactly.
 const palette = [
   '#f2f3f2', '#c4281b', '#f5cd2f', '#4b974a', '#0d69ab',
@@ -53,7 +54,7 @@ function cargo(pieces) {
     const left = (x - width / 2) * unit;
     const top = 185 - (height - y) * unit;
     const fill = palette[color];
-    // Rows arrive in reading order. Hide studs covered by the row above.
+    // Rows arrive in reading order. Hide connectors covered by the row above.
     for (let dx = 0; dx < size; dx++) {
       const cell = 16 * y + x + dx;
       if (!occupied.has(cell - 16))
@@ -78,9 +79,9 @@ function flatcar(car, offset) {
   }
   art += rect(-139, 185, 278, 21, '#25344c') + rect(-139, 185, 278, 6, accent);
   art += rect(-39, 191, 78, 23, accent);
-  art += `<text y="208" text-anchor="middle" font-family="monospace" font-size="16"
+  if (car.number) art += `<text y="208" text-anchor="middle" font-family="monospace" font-size="16"
     font-weight="bold" fill="#18263b">#${car.number}</text>`;
-  art += cargo(car.cargo.pieces);
+  if (car.cargo) art += cargo(car.cargo.pieces);
   return `<g transform="translate(${offset * 300} 0)">${art}</g>`;
 }
 
@@ -95,6 +96,7 @@ new ResizeObserver(sizeScene).observe(rail);
 function show(cars, number) {
   const index = cars.findIndex(car => car.number === number);
   selected = number;
+  if (!byId('report').open) byId('carNumber').value = number || '';
   rail.innerHTML = scenery + cars.map((car, i) => flatcar(car, i - index)).join('');
   rail.setAttribute('aria-label', cars.length ? 'Train showing ' + cars.map(c => '#' + c.number).join(', ') : 'Empty track');
   status.textContent = number ? 'Car #' + number : 'No cars yet';
@@ -167,4 +169,5 @@ share.onclick = async () => {
   }
 };
 window.addEventListener('popstate', openLocation);
+setupShipping(build => flatcar({ cargo: build }, 0), () => load(selected));
 openLocation();

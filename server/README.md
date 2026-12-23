@@ -1,6 +1,6 @@
 # Taskbar Express development guide
 
-The Windows client exports one construction. The ASP.NET Core service uses SQLite to give locally imported copies stable car numbers. The browser draws the same pieces from the read-only API. All three components live in this GPLv2 repository. The desktop game has no network dependency.
+The Windows client exports one construction. The ASP.NET Core service uses SQLite to give approved creations stable car numbers. The browser draws the same pieces. All three components live in this GPLv2 repository. The desktop game works offline.
 
 ## Try the train
 
@@ -21,7 +21,24 @@ To import a saved JSON file instead, pass its path to the script in another Powe
 ./server/Preview.ps1 -AddCar 'C:/path/to/train-car.json'
 ```
 
-Each import adds a copy. Development accepts drops over loopback. [Staging](../ops/staging/README.md) restricts test deliveries to a private Unix socket and operator imports. Production disables both. The dock accepts up to 8 KiB of validated car JSON from the native game. It never reads a desktop save. The public API stays read-only. Outside Development set `TrainDb` to a dedicated persistent SQLite file. The service never seeds a database automatically. Keep the demo database separate from any future public train.
+Each import adds a copy. Development accepts direct drops over loopback. [Staging](../ops/staging/README.md) restricts direct imports to operators. Production disables imports and submissions. Outside Development set `TrainDb` to a dedicated persistent SQLite file. Keep the demo database separate.
+
+## Shared shipments
+
+In Development and Staging, include `X-Blokaroka: 1` on every POST. The first three routes also require `X-Train-Ticket`, 32 random bytes encoded as 64 lowercase hex characters. Use a secure random generator and save the ticket with the original cargo **before** sending. Never put tickets in links, logs or Git. No account is needed. Anyone with the ticket controls that shipment. There is no account recovery.
+
+| POST | Effect |
+| --- | --- |
+| `/api/shipments` | Send v1 JSON (8 KiB maximum). Returns the receipt, state and, once approved, car number and link. Retrying identical cargo with the same ticket returns its existing state. Changed cargo returns 409. |
+| `/api/shipments/status` | Check the state and approved link. Unknown tickets return 404. |
+| `/api/shipments/withdraw` | Cancel review or remove the published car. Closed tickets stay closed. |
+| `/api/train/N/report?reason=spam` | Flag a public car. Reasons are `inappropriate`, `harassment`, `spam` and `other`. No free text. |
+
+Per network address, allow six new submissions and ten reports per ten minutes, and 120 total POSTs per minute. Counters live in memory. At 1,000 pending submissions new deliveries pause. Limits return 429. Reviewers can see pending geometry. Only approved geometry, number and publication time appear on the public train. The server never needs the player's save, account or filename.
+
+Pending builds expire after 14 days on the hourly sweep. Approval moves geometry to the public train until withdrawal or removal. Closing a shipment discards its private geometry. The service retains the ticket hash, build fingerprint, submission time, ID and outcome to recognize retries. Reports last until resolved or the car leaves. Staging keeps up to 30 verified backup snapshots. Local tickets and grabbed copies remain under player control.
+
+All HTTP responses use `no-store`. Keep cars only for the current ride or open page. Subsequent visits fetch again. Removal makes the numbered page and centered lookup return 404 and updates the feed and totals together. Existing local copies are unaffected. See [play and review instructions](../ops/staging/README.md).
 
 ## Calling the train on Windows
 
@@ -101,6 +118,7 @@ Only published copies enter the public table. Removing a car subtracts it from a
 
 ```powershell
 dotnet run --project tests/server
+node --test tests/shipping_test.mjs
 ctest --test-dir build/train -C Release --output-on-failure
 ```
 
@@ -111,5 +129,12 @@ use a private Windows desktop and a disposable save file.
 Run `--ship` only with a disposable development database on port 5274.
 It ships a rocket and checks that the desktop save contains only the remaining blok.
 With the service stopped, `--ship-offline` checks the return trip.
+
+The Node 22+ test runs the hub's file and ticket handlers with in-memory storage
+and a simulated lost reply. It does not send any traffic. In an explicit
+`staging-share` session, `--ship-offline` also checks that a normal drop stays
+local. Only run `--share` when testing a real staging submission of the sample
+rocket. Use `--recover PATH_TO_TICKET` in a new process and, after review,
+`--pickup-rocket N` to grab the published rocket. Withdraw the test car when done.
 
 Build the Windows tests first with the [CMake guide](../README.md#compiling-guide), using the same build directory as the CTest command. The server tests use a temporary database and a loopback HTTP server. The desktop test compares exported JSON with the same overhang fixture the server validates.

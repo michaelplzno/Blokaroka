@@ -57,6 +57,7 @@ try
     await using var app = builder.Build();
     TrainApi.Map(app, reopened);
     TrainApi.MapLocalDock(app, reopened);
+    ShippingApi.Map(app, reopened);
     await app.StartAsync();
     using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
 
@@ -108,6 +109,7 @@ try
     var delivered = await response.Content.ReadFromJsonAsync<Car[]>();
     Check(delivered!.Single().Number == 1003, "Wrong departure number");
     await Page("limit=1", 1003);
+    await ShippingTests.Run(client, reopened, dbPath, samples);
     await app.StopAsync();
     Console.WriteLine("Train fixtures, SQLite and HTTP checks passed.");
 }

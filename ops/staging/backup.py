@@ -15,7 +15,11 @@ snapshot = folder / f"train-{stamp}.sqlite"
 def contents(db):
     if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
         raise RuntimeError("SQLite integrity check failed")
-    return db.execute("SELECT number, published, cargo, studs FROM cars ORDER BY number").fetchall()
+    # Old snapshots predate the review queue. Check every table present,
+    # including the sequence that keeps removed car numbers retired.
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    return {name: db.execute(f"SELECT * FROM {name} ORDER BY rowid").fetchall()
+            for name in ("cars", "shipments", "reports", "sqlite_sequence") if name in tables}
 
 
 with tempfile.TemporaryDirectory(dir=folder) as scratch:
@@ -31,7 +35,7 @@ with tempfile.TemporaryDirectory(dir=folder) as scratch:
             raise RuntimeError("Restored cars do not match the snapshot")
     candidate.rename(snapshot)
 
-print(f"Verified restore of {len(rows)} cars from {snapshot}")
+print(f"Verified restore of {len(rows['cars'])} cars and {len(rows)} tables from {snapshot}")
 # Keep the latest 30 verified snapshots, including pre-release backups.
 for old in sorted(folder.glob("train-*.sqlite"))[:-30]:
     old.unlink()

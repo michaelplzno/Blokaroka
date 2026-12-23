@@ -62,6 +62,7 @@ class Visit
     bool dockHidden = false;
     LayoutPoint grip{};
     bool moved = false;
+    bool shareArmed = false;
     void Park(const MonitorLayout &layout, ULONGLONG now);
     bool OverWagon(POINT screen) const;
     std::unique_ptr<Cargo> builds;

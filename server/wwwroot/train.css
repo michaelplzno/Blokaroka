@@ -28,9 +28,32 @@ dl div { text-align: center; display: flex; flex-direction: column-reverse; just
 dl div + div { border-left: 1px solid #ded9cb; }
 dd { font-size: clamp(1.3rem, 4vw, 2.25rem); font-weight: 800; line-height: 1.25; }
 dt { color: #445574; }
-#build { max-width: 650px; margin: 46px auto; }
-#build p { margin-top: 12px; }
+#report { margin-top: 13px; color: #43526a; font-size: .92rem; }
+summary { width: fit-content; margin-left: auto; cursor: pointer; }
+#report form { display: flex; align-items: end; justify-content: end; flex-wrap: wrap; gap: 12px; padding-top: 10px; }
+#report input, #report select { display: block; font: inherit; border: 1px solid #c6ccd5; border-radius: 7px; padding: 10px; }
+#carNumber { width: 110px; }
+#build, #tickets, #policy { max-width: 900px; margin: 46px auto; scroll-margin-top: 24px; }
+#build { display: grid; grid-template-columns: 1.2fr 1fr; gap: 32px; align-items: center; }
+h2 { font-size: 1.75rem; letter-spacing: -.04em; }
+#build p, #tickets p, #policy p { margin-top: 12px; }
+#policy { font-size: .93rem; border-top: 1px solid #ded9cb; padding-top: 30px; }
+main section button { color: white; }
+#platform { position: relative; background: #d8ecf3; border-radius: 20px; text-align: center; padding: 8px 12px 18px; }
+#platform.over { outline: 4px dashed #23658e; }
+#preview { width: 100%; max-height: 210px; display: block; }
+#dropHint { position: absolute; top: 23%; inset-inline: 10px; color: #304662; font-weight: 700; pointer-events: none; }
+#notice { padding-top: 6px; font-size: .92rem; }
+#send { background: #186146; }
+#ticketList { display: grid; gap: 10px; margin-top: 16px; }
+#ticketList article { display: flex; align-items: center; gap: 14px; background: #f5eddc; border-radius: 14px; padding: 12px; }
+#ticketList svg { flex: 0 0 22%; width: 22%; }
+#ticketList p { font-weight: bold; margin: 0; color: #192b44; }
+#ticketList a { margin-right: 10px; }
+#ticketList button { margin: 6px 6px 0 0; font-size: .88rem; }
 @media (max-width: 620px) {
+  #build { grid-template-columns: 1fr; gap: 20px; }
+  #ticketList article { align-items: start; }
   header { gap: 12px; font-size: .8rem; flex-wrap: wrap; }
   .brand { font-size: 1rem; gap: 3px; }
   .brand svg { width: 25px; }
@@ -42,3 +65,4 @@ dt { color: #445574; }
   #status { min-width: 0; max-width: 40vw; }
   #latest { grid-column: span 2; margin-left: 0; }
 }
+code { overflow-wrap: anywhere; }
