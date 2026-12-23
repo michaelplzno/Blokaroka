@@ -2,6 +2,17 @@
 
 [Blokaroka](https://blokaroka.com/) serves the public train. The official Windows build is on the [Microsoft Store](https://apps.microsoft.com/detail/9n1chd6cdjdc). Keep tests and sample shipments on [staging](../staging/README.md).
 
+## Microsoft Store campaigns
+
+Use [Partner Center → Acquisitions](https://partner.microsoft.com/en-us/dashboard/insights/analytics/store/acquisitions?productId=9N1CHD6CDJDC&viewSelected=1) and select **Custom campaign performance**. Compare Page views, Installs and Conversions for the same dates.
+
+| Campaign ID | Where visitors click |
+| --- | --- |
+| `blokaroka` | Both Windows download buttons on the public hub and numbered car pages |
+| `silverwaregames` | The article link and download button on the Silverware Games Blokaroka page |
+
+These are shared [Microsoft Store campaign IDs](https://learn.microsoft.com/en-us/windows/apps/publish/create-a-custom-app-promotion-campaign). They identify the link used, so a copied link carries its original tag. They do not identify players. Keep the values stable across releases and never include private tickets, user IDs or other personal data. Staging, admin pages and developer docs use ordinary untagged links.
+
 ## Review
 
 Run [Review.cmd](Review.cmd) on a Windows machine with authorized SSH access to the configured host. It copies a short-lived single-use code and opens [the public review station](https://blokaroka.com/admin). Paste with Ctrl+V and press Enter. Inspect pending cars, approve or decline them and review reports. Sign out when done. Restarting the service ends review sessions. Keep codes, cookies and private tickets out of logs, screenshots and issues.

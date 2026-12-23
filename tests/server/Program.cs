@@ -122,12 +122,14 @@ try
     // Crawlers receive complete previews without running the web client.
     // The server's image cache must respect withdrawals immediately.
     var home = await client.GetStringAsync("/");
-    Check(home.Contains("https://apps.microsoft.com/detail/9n1chd6cdjdc")
-          && home.Contains($"{Hub.Public}/brand/share.png") && !home.Contains("{{"), "Hub template");
+    Check(home.Contains($"{Hub.Public}/brand/share.png") && !home.Contains("{{"), "Hub template");
     var number = reopened.Publish(cargo, now);
     var pageUrl = $"/train/{number}";
     var imageUrl = $"/share/{number}.png";
     var html = await client.GetStringAsync(pageUrl);
+    // Both Store buttons should keep the same source across shared car pages.
+    const string storeButton = "href=\"https://apps.microsoft.com/detail/9n1chd6cdjdc?cid=blokaroka\"";
+    Check(home.Split(storeButton).Length == 3 && html.Split(storeButton).Length == 3, "Store campaign links");
     Check(html.Contains(Hub.Public + pageUrl) && html.Contains(Hub.Public + imageUrl), "Car preview");
     var png = await client.GetByteArrayAsync(imageUrl);
     Check(png.Length > 24 && png[0] == 137 && Encoding.ASCII.GetString(png, 1, 3) == "PNG", "Preview PNG");

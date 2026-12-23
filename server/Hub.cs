@@ -15,7 +15,11 @@ public static class Hub
     {
         var production = app.Environment.IsProduction();
         var origin = production ? Public : app.Environment.IsStaging() ? Staging : "http://127.0.0.1:5274";
-        var template = File.ReadAllText(Path.Combine(app.Environment.WebRootPath, "index.html"));
+        // Count clicks from the public hub only. Never put a car number,
+        // ticket or other visitor-specific information in a campaign ID.
+        const string storeUrl = "https://apps.microsoft.com/detail/9n1chd6cdjdc";
+        var template = File.ReadAllText(Path.Combine(app.Environment.WebRootPath, "index.html"))
+            .Replace("{{storeUrl}}", production ? storeUrl + "?cid=blokaroka" : storeUrl);
         const string description = "Play with colorful bloks on your Windows desktop. Explore the community train and get Blokaroka, a free, open-source desktop toy.";
         Car? Find(long number) => number > 0 ? store.Browse(null, null, number, 1).SingleOrDefault() : null;
 
