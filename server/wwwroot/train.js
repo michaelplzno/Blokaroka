@@ -115,5 +115,25 @@ share.onclick = async () => {
   }
 };
 window.addEventListener('popstate', openLocation);
+
+// The preview is independent of the live train. Replay the short, single-pass
+// GIF on demand and keep the page silent until the visitor rings the bell.
+const ring = byId('ring');
+const bell = byId('bell');
+const signal = ring.querySelector('img');
+ring.disabled = false;
+ring.onclick = async () => {
+  byId('bellStatus').textContent = '';
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+    signal.src = signal.src;
+  try {
+    bell.currentTime = 0;
+    await bell.play();
+  } catch (error) {
+    if (error.name !== 'AbortError')
+      byId('bellStatus').textContent = 'Sound unavailable on this device.';
+  }
+};
+
 setupShipping(build => flatcar({ cargo: build }, 0), () => load(selected));
 openLocation();

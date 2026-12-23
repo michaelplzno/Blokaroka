@@ -50,10 +50,31 @@
   <main>
     <section aria-labelledby="title">
       <div class="intro">
-        <div class="eyebrow">Community train &nbsp; / &nbsp; <span id="edition">{{edition}}</span></div>
-        <h1 id="title">Taskbar Express</h1>
-        <p>One long train of tiny things built on Windows desktops.</p>
-        <p class="trust"><strong>Free &amp; open source</strong> · <a href="https://github.com/michaelplzno/Blokaroka">Explore the code</a> · <a href="https://github.com/michaelplzno/Blokaroka/issues">Report a bug</a></p>
+        <div>
+          <div class="eyebrow">Community train &nbsp; / &nbsp; <span id="edition">{{edition}}</span></div>
+          <h1 id="title">Taskbar Express</h1>
+          <p>One long train of tiny things built on Windows desktops.</p>
+          <p class="trust"><strong>Free &amp; open source</strong> · <a href="https://github.com/michaelplzno/Blokaroka">Explore the code</a> · <a href="https://github.com/michaelplzno/Blokaroka/issues">Report a bug</a></p>
+        </div>
+        <aside class="station" aria-label="Station bell preview">
+          <div class="eyebrow">1.3.2 preview</div>
+          <p id="arrival">When a new build joins the train, your signal waves twice and turns gold.</p>
+          <button id="ring" type="button" aria-describedby="arrival" disabled>
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="/brand/signal.png">
+              <img src="/brand/signal.gif" width="70" height="96" alt="">
+            </picture>
+            <span>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/>
+                <path d="M16 8q4 4 0 8M19 5q7 7 0 14"/>
+              </svg>
+              Ring the bell
+            </span>
+          </button>
+          <audio id="bell" preload="none" src="/brand/station-bell.mp3"></audio>
+          <small id="bellStatus" role="status"></small>
+        </aside>
       </div>
       <div class="scene">
         <svg id="rail" viewBox="-480 0 960 250" role="img" aria-label="Community builds on flatcars"></svg>
@@ -92,7 +113,7 @@
       <div>
         <h2>Build right on your desktop</h2>
         <p>Snap bloks together, turn on gravity and save your creations. Play offline without an account.</p>
-        <p>Click the railway signal to call the Taskbar Express and grab a creation as it rolls by.</p>
+        <p>Click the railway signal in the game to call the Taskbar Express. Grab a creation as it rolls by, add your own bloks and send it back.</p>
       </div>
       <a class="store" href="{{storeUrl}}">Free Windows download ↗<small>Microsoft Store · Silverware Games, Inc.</small></a>
     </section>
@@ -124,7 +145,7 @@
     <section id="policy">
       <h2>Sharing rules &amp; privacy</h2>
       <p>On the public site, Silverware Games and Google Analytics measure visits, referrals and Microsoft Store clicks. We use random browser and session IDs for site stats. We honor Global Privacy Control and Do Not Track. Private tickets and build files stay out of analytics.</p>
-      <p>Solo play works offline. Calling the train requests public cars. Sending a creation for review is optional. <a href="https://silverwaregames.com/privacy/">Silverware Games privacy policy</a> · <a href="https://silverwaregames.com/contact/">Contact us</a></p>
+      <p>Solo play works offline. Calling the train requests public cars. In 1.3.2, the visible signal checks for new cars about once a minute. Uncheck <b>Taskbar Express → New car alerts</b> to stop these checks. Sending a creation for review is optional. <a href="https://silverwaregames.com/privacy/">Silverware Games privacy policy</a> · <a href="https://silverwaregames.com/contact/">Contact us</a></p>
       <p>Send your own all-ages builds. No hateful, sexual or harassing imagery, personal information or spam. Use Report a car to flag a problem by number.</p>
       <p>Reviewers see the shape, colors and connections. Approved cars show those bloks, their number and publication time. No desktop images, filenames, chat or account names travel with a build. Removing a car stops future visits. People keep copies they already grabbed.</p>
       <p>Anyone with your ticket can withdraw your car. Keep it private. Pending builds expire after 14 days. We keep approved builds until removal and discard closed submissions’ geometry. A ticket hash, build fingerprint, time and decision remain to prevent repeat deliveries. Reports stay until resolved. Up to 30 backup snapshots may still contain older data.</p>
