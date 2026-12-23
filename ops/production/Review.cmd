@@ -18,7 +18,7 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-echo  Code copied. Press Ctrl+V in the browser, then Enter.
+echo  Opening the public queue. If asked for a code, press Ctrl+V then Enter.
 start "" "https://blokaroka.com/admin"
 if errorlevel 1 (
     echo Open https://blokaroka.com/admin and paste within five minutes.

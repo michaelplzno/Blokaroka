@@ -1,8 +1,9 @@
 @echo off
 setlocal
-title Blokaroka - Review station
+title Blokaroka - STAGING tests only
 echo.
 echo  Blokaroka staging - Reviewer sign-in
+echo  Microsoft Store builds go to the public Review.cmd in the project root.
 echo  Getting a sign-in code and copying it to your clipboard...
 echo.
 rem Keep the code inside PowerShell, out of console output and command lines.

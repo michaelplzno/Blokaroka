@@ -3,8 +3,20 @@ import { flatcar } from './flatcar.js';
 const byId = id => document.getElementById(id);
 const production = location.hostname === 'blokaroka.com';
 const destination = production ? 'public train' : 'staging train';
+document.title = production ? 'Public review · Blokaroka' : 'STAGING review · Blokaroka';
 byId('environment').textContent = 'Taskbar Express / ' + destination;
-byId('launcher').textContent = production ? 'ops/production/Review.cmd' : 'ops/staging/Review.cmd';
+byId('launcher').textContent = production ? 'Review.cmd in the Blokaroka project folder' : 'ops/staging/Review.cmd';
+const station = byId('station');
+station.classList.toggle('test', !production);
+if (production) {
+  station.textContent = 'Microsoft Store shipments arrive here. Staging has a separate queue and sign-in.';
+} else {
+  station.textContent = 'Test builds only. Microsoft Store shipments go to the ';
+  const link = document.createElement('a');
+  link.href = 'https://blokaroka.com/admin';
+  link.textContent = 'public review station ↗';
+  station.append(link);
+}
 const cards = byId('cards');
 const login = byId('login');
 const desk = byId('desk');
@@ -16,6 +28,7 @@ let previous = 0;
 let lookupNumber;
 let pageLength = 0;
 let busy = false;
+let revision = 0;
 
 // A fixed sample duck keeps the sign-in page independent of private cargo.
 byId('welcome').innerHTML = flatcar({ cargo: { pieces: [
@@ -24,6 +37,7 @@ byId('welcome').innerHTML = flatcar({ cargo: { pieces: [
 ] } });
 
 function signedOut() {
+  revision++;
   cards.replaceChildren();
   desk.hidden = logout.hidden = true;
   login.hidden = false;
@@ -40,16 +54,19 @@ function message(text, error = false) {
 }
 
 async function request(path, method = 'GET', code) {
+  const version = revision;
   const headers = { 'X-Blokaroka-Review': '1' };
   if (code) headers['X-Review-Code'] = code;
   const response = await fetch('/admin/api/' + path, {
     method, headers, credentials: 'same-origin', cache: 'no-store',
     redirect: 'error', signal: AbortSignal.timeout(12000)
   });
+  // A background check may finish after a sign-in, sign-out or decision.
+  if (version !== revision) return null;
   if (response.status === 401) {
     const wasOpen = !desk.hidden;
     signedOut();
-    if (code) throw new Error('Invalid or expired code. Open Review.cmd for a fresh code.');
+    if (code) throw new Error('Invalid or expired code for the ' + destination + '. Open ' + byId('launcher').textContent + ' for a fresh code.');
     if (wasOpen) throw new Error('Your session ended. Please sign in again.');
     return null;
   }
@@ -63,6 +80,7 @@ async function request(path, method = 'GET', code) {
 // click from acting on the next creation after a decision.
 async function run(task) {
   if (busy) return;
+  revision++;
   busy = true;
   message('Checking the train…');
   const controls = document.querySelectorAll('button');
@@ -141,6 +159,15 @@ function card(item) {
   return node;
 }
 
+function queuePath() {
+  return 'queue?reports=' + (view === 'reports') + '&skip=' + skip;
+}
+
+function checked() {
+  byId('checked').textContent = 'Checked at ' + new Date().toLocaleTimeString() +
+    (view === 'pending' && !pageLength ? ' · Watching for new builds every 15 seconds' : '');
+}
+
 async function refresh() {
   const reports = view === 'reports';
   const lookup = view === 'lookup';
@@ -151,27 +178,63 @@ async function refresh() {
   byId('guide').textContent = lookup ? 'Public car lookup' : reports
     ? 'Reported cars stay public until removed. Dismiss reports to keep a car on the train.'
     : 'Oldest first. Approve all-ages builds to publish them on the ' + destination + '.';
-  const page = await request(lookup ? 'cars/' + lookupNumber : 'queue?reports=' + reports + '&skip=' + skip);
+  const page = await request(lookup ? 'cars/' + lookupNumber : queuePath());
   if (!page) return;
+  if (!lookup && !page.items.length && skip) {
+    skip = 0;
+    return refresh();
+  }
+  showPage(page);
+}
+
+function showPage(page) {
+  const reports = view === 'reports';
   login.hidden = true;
+  byId('code').value = '';
   desk.hidden = logout.hidden = false;
-  if (lookup) {
+  byId('checked').textContent = '';
+  if (view === 'lookup') {
     if (!page.items.length) return message('Car unavailable.', true);
     cards.append(card(page.items[0]));
   } else {
-    if (!page.items.length && skip) {
-      skip = 0;
-      return refresh();
-    }
     pageLength = page.items.length;
     previous = page.previous;
     byId('previous').hidden = !skip;
     byId('more').hidden = !page.more;
     cards.append(...page.items.map(card));
-    if (!pageLength) return message(reports ? 'No reports to review.' : 'All caught up. No pending builds.');
+    checked();
+    if (!pageLength) return message(reports ? 'No reports to review.' : 'No pending builds on the ' + destination + '.');
   }
   message('');
 }
+
+// An empty tab can outlive a shipment or a sign-in in another tab.
+// Recheck without disabling the controls, replacing an active preview or
+// erasing the link to a car the reviewer just approved.
+let checking = false;
+async function checkEmptyQueue() {
+  if (busy || checking || document.hidden || desk.hidden || view !== 'pending' || pageLength || skip) return;
+  checking = true;
+  const version = revision;
+  try {
+    const page = await request(queuePath());
+    if (!page || version !== revision) return;
+    if (page.items.length) showPage(page);
+    else checked();
+  } catch (error) {
+    if (desk.hidden && !busy) message(error.message, true);
+    else if (version === revision) byId('checked').textContent = 'Could not check the queue. Retrying in 15 seconds.';
+  } finally {
+    checking = false;
+  }
+}
+
+window.setInterval(checkEmptyQueue, 15000);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  if (!login.hidden && !byId('code').value) run(refresh);
+  else checkEmptyQueue();
+});
 
 function select(name) {
   view = name;

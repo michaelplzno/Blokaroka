@@ -18,7 +18,9 @@ These are shared [Microsoft Store campaign IDs](https://learn.microsoft.com/en-u
 
 ## Review
 
-Run [Review.cmd](Review.cmd) on a Windows machine with authorized SSH access to the configured host. It copies a short-lived single-use code and opens [the public review station](https://blokaroka.com/admin). Paste with Ctrl+V and press Enter. Inspect pending cars, approve or decline them and review reports. Sign out when done. Restarting the service ends review sessions. Keep codes, cookies and private tickets out of logs, screenshots and issues.
+Bookmark the [public review station](https://blokaroka.com/admin) for Microsoft Store shipments. It reuses the sign-in in the same browser profile for up to 12 hours. The staging station has its own sign-in and test queue.
+
+When asked for a code, run [Review.cmd](../../Review.cmd) from the project root on a Windows machine with authorized SSH access. It copies a short-lived single-use code and opens the public station. Paste with Ctrl+V and press Enter within five minutes. An empty pending queue checks for new arrivals every 15 seconds while visible. Use Refresh to update a populated queue. Sign out when done. Restarting the service ends review sessions. Keep codes, cookies and private tickets out of logs, screenshots and issues.
 
 ## Build and deploy
 

@@ -21,9 +21,19 @@ test('reviewer follows the preview through approval, reports, lookup and sign-ou
   const ids = await readFile(new URL('../server/wwwroot/admin.html', import.meta.url), 'utf8');
   for (const match of ids.matchAll(/id="([^"]+)"/g)) ui[match[1]] = new Element();
   ui.card.content = { firstElementChild: { cloneNode: () => new Element() } };
-  globalThis.window = { addEventListener() {} };
+  let tick, visibility;
+  globalThis.window = {
+    addEventListener() {},
+    setInterval(callback, delay) {
+      assert.equal(delay, 15000);
+      tick = callback;
+    }
+  };
   globalThis.location = { hostname: 'blokaroka.com' };
   globalThis.document = {
+    addEventListener(name, callback) {
+      if (name === 'visibilitychange') visibility = callback;
+    },
     getElementById: id => ui[id],
     createElement: () => new Element(),
     querySelectorAll: () => []
@@ -33,7 +43,8 @@ test('reviewer follows the preview through approval, reports, lookup and sign-ou
   const build = { number: 18, cargo, received: '2026-12-23T00:00:00Z' };
   const car = { ...build, number: 102, reason: 'spam' };
   let authenticated = false;
-  let pending = [build];
+  let pending = [];
+  let queueReads = 0;
   let reports = [car];
   const writes = [];
   globalThis.fetch = async (path, options) => {
@@ -41,7 +52,10 @@ test('reviewer follows the preview through approval, reports, lookup and sign-ou
     if (options.method === 'POST') writes.push(path);
     if (path.endsWith('/login')) authenticated = options.headers['X-Review-Code'] === 'test-code';
     if (!authenticated) return new Response(null, { status: 401 });
-    if (path.includes('/queue?')) return Response.json({ items: path.includes('reports=true') ? reports : pending });
+    if (path.includes('/queue?')) {
+      queueReads++;
+      return Response.json({ items: path.includes('reports=true') ? reports : pending });
+    }
     if (path.endsWith('/cars/102')) return Response.json({ items: [car] });
     if (path.endsWith('/submissions/18/approve')) {
       pending = [];
@@ -65,6 +79,16 @@ test('reviewer follows the preview through approval, reports, lookup and sign-ou
   await settle();
   assert.equal(ui.code.value, '');
   assert.ok(!ui.desk.hidden && ui.login.hidden);
+  assert.match(ui.station.textContent, /Microsoft Store/);
+  assert.match(ui.notice.textContent, /public train/);
+  pending = [build];
+  document.hidden = true;
+  await tick();
+  assert.equal(queueReads, 1);
+  document.hidden = false;
+  await tick();
+  await tick();
+  assert.equal(queueReads, 2, 'never replace a preview during review');
   assert.match(preview().querySelector('svg').innerHTML, /#f5cd2f/);
   globalThis.confirm = () => false;
   click('Approve');
@@ -72,6 +96,7 @@ test('reviewer follows the preview through approval, reports, lookup and sign-ou
   globalThis.confirm = () => true;
   click('Approve');
   await settle();
+  await tick();
   assert.equal(ui.notice.children.at(-1).href, '/train/102');
   ui.reports.onclick();
   await settle();
@@ -88,4 +113,22 @@ test('reviewer follows the preview through approval, reports, lookup and sign-ou
   assert.deepEqual(writes, ['login', 'submissions/18/approve', 'cars/102/dismiss', 'cars/102/remove', 'logout']
     .map(route => '/admin/api/' + route));
   assert.ok(ui.desk.hidden && !ui.login.hidden && !ui.cards.children.length);
+
+  // A second tab completed sign-in. Returning to the first should use the
+  // browser's session without consuming a second code or writing anything.
+  authenticated = true;
+  visibility();
+  await settle();
+  assert.ok(!ui.desk.hidden && ui.login.hidden);
+  assert.equal(writes.length, 5);
+  authenticated = false;
+  await tick();
+  assert.ok(ui.desk.hidden && !ui.login.hidden);
+  assert.match(ui.notice.textContent, /session ended/);
+
+  location.hostname = 'staging.blokaroka.com';
+  await import('../server/wwwroot/admin.js?staging');
+  await settle();
+  assert.match(document.title, /STAGING/);
+  assert.equal(ui.station.children.at(-1).href, 'https://blokaroka.com/admin');
 });

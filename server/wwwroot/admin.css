@@ -3,6 +3,10 @@ main, header { max-width: 1050px; }
 header { border-bottom: 1px solid #ded9cb; margin-bottom: 40px; }
 h1 { font-size: clamp(2rem, 6vw, 3.4rem); }
 h2 { font-size: 1.28rem; }
+#station { margin: 12px 0; }
+#station a { font-weight: 700; }
+#station.test { padding: 14px; border-left: 5px solid #cc7600; background: #fff2ca; }
+#checked { font-size: .9rem; margin-bottom: 12px; }
 #notice { margin: 12px 0; font-weight: 600; color: #185940; }
 #notice.error, .reason { color: #992c1c; }
 #login, #cards article { background: white; border: 1px solid #ded9cb; border-radius: 20px; overflow: hidden; }

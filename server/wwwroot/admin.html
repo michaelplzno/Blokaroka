@@ -21,6 +21,7 @@
   <main>
     <div class="eyebrow" id="environment"></div>
     <h1>Review station</h1>
+    <p id="station"></p>
     <div id="notice" role="status" aria-live="polite">Checking sign-in…</div>
     <form id="login" hidden>
       <svg viewBox="-160 0 320 230" aria-hidden="true" id="welcome"></svg>
@@ -30,6 +31,7 @@
         <label for="code">One-time code</label>
         <input id="code" required maxlength="20" minlength="20" spellcheck="false" autocomplete="one-time-code" autocapitalize="characters">
         <button class="yes">Sign in</button>
+        <p>Sign-in lasts up to 12 hours in this browser profile, or until the service restarts. Reopen this page to reuse it.</p>
       </div>
     </form>
     <section id="desk" hidden aria-label="Review queue">
@@ -39,6 +41,7 @@
         <button id="refresh">Refresh</button>
       </div>
       <p id="guide"></p>
+      <p id="checked"></p>
       <div id="cards"></div>
       <div class="controls">
         <button id="previous" hidden>← Previous</button>
