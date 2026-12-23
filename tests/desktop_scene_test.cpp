@@ -76,6 +76,79 @@ void CheckJoinedBrickLayering()
     GAMESTATE.ClearBloks();
 }
 
+void CheckPartialFrames()
+{
+    OffscreenScene scene(960, 240, 96);
+    scene.Monitors({Display({-320, 0, 0, 240}, false), Display({0, 0, 320, 240}, true),
+                    Display({320, 0, 640, 240}, false)});
+    auto *a = new Blok(COLOR_RED, 100, 100);
+    auto *b = new Blok(COLOR_BLUE, 112, 110);
+    GAMESTATE.m_vpoBloks = {a, b};
+
+    // Compare after every transition, including depth that might not show up
+    // until another construction passes behind the changed region.
+    auto compare = [&]() {
+        const auto pixels = scene.pixels;
+        const auto depth = scene.Depth();
+        scene.ForceFullDraw();
+        RENDER.RenderFrame();
+        Check(pixels == scene.pixels, "Incremental artwork differs from a full redraw");
+        Check(depth == scene.Depth(), "Incremental redraw left stale depth");
+        scene.Presented();
+    };
+    RENDER.RenderFrame();
+    compare();
+    RENDER.RenderFrame();
+    for (const RECT &r : scene.Pending())
+        Check(IsRectEmpty(&r), "An idle frame presented a monitor");
+    a->SetBlokRenderPosition(315, 55);
+    RENDER.RenderFrame();
+    const auto &dirty = scene.Pending();
+    Check(dirty[0].right == 320 && dirty[1].left == 0 &&
+              dirty[1].right == 11 && IsRectEmpty(&dirty[2]),
+          "Dirty region crossed a seam incorrectly");
+    compare();
+    for (int width = 1; width <= 20; ++width)
+    {
+        a->SetPopWidth(width);
+        RENDER.RenderFrame();
+        compare();
+    }
+    a->SetRenderState(Blok::BRS_NO_ATTACH);
+    RENDER.RenderFrame();
+    compare();
+    a->SetRenderState(Blok::BRS_GLOW);
+    a->SetBlokRenderPosition(112, 110);
+    RENDER.RenderFrame();
+    compare();
+    std::swap(GAMESTATE.m_vpoBloks[0], GAMESTATE.m_vpoBloks[1]);
+    RENDER.RenderFrame();
+    compare();
+    a->ResizeConstruction({45, 54});
+    a->SetBlokRenderPosition(957, 239);
+    RENDER.RenderFrame();
+    compare();
+    b->SetColorForMenu(MENU_TOPAZ);
+    RENDER.RenderFrame();
+    compare();
+    // Repeated small moves, long jumps, occlusion, and display edges.
+    for (int n = 0; n < 80; ++n)
+    {
+        a->SetBlokRenderPosition((n * 137) % 1010 - 25, (n * 43) % 264 - 12);
+        if (n % 3 == 0)
+            b->SetBlokRenderPosition(100 + n, 100 - n);
+        RENDER.RenderFrame();
+        compare();
+    }
+    a->ResizeConstruction(b->Size());
+    a->AttachTop(b);
+    RENDER.RenderFrame();
+    compare();
+    GAMESTATE.ClearBloks();
+    RENDER.RenderFrame();
+    compare();
+}
+
 void CheckAchievementSave(const MonitorLayout &layout)
 {
     const wchar_t *path = L"test-steam-layout.blok";
@@ -427,6 +500,32 @@ void CheckBlockedSnap()
     GAMESTATE.ClearBloks();
 }
 
+void CheckFallAccuracy()
+{
+    PHYSICS.RebuildWalls({});
+    PHYSICS.ChangeGravity(-10);
+    for (int fps : {30, 60, 120})
+    {
+        auto *blok = new Blok(COLOR_BLUE, 200, 200);
+        GAMESTATE.m_vpoBloks = {blok};
+        auto body = PHYSICS.GenerateBody();
+        b2Body_SetTransform(body, blok->GetPhysicsPos(), b2Rot_identity);
+        b2Body_SetUserData(body, blok);
+        blok->InitPhysics(body);
+        const float start = b2Body_GetPosition(body).y;
+        g_fDeltaT = 1.0f / fps;
+        for (int frame = 0; frame < fps; ++frame)
+            PHYSICS.Update();
+        // At 10 m/s² a one-second fall from rest should travel five metres.
+        const float error = std::abs(start - b2Body_GetPosition(body).y - 5.0f);
+        std::printf("Free fall at %d Hz: %.4f m error\n", fps, error);
+        Check(error < 0.012f, "Free fall accuracy degraded at low frame rates");
+        GAMESTATE.ClearBloks();
+    }
+    PHYSICS.ChangeGravity(0);
+    g_fDeltaT = 1.0f / 60;
+}
+
 void CheckZeroGravityDrift()
 {
     PHYSICS.RebuildWalls({});
@@ -454,6 +553,7 @@ void CheckZeroGravityDrift()
     for (int i = 0; i < 720; ++i)
         PHYSICS.Update();
     Check(!b2Body_IsAwake(body), "A drifting brick never came to rest");
+    Check(PHYSICS.AtRest(), "Idle desktop would keep polling sleeping bloks");
     PHYSICS.ToggleGravity();
     Check(b2Body_IsAwake(body) && b2Body_GetLinearDamping(body) == 0,
           "Enabling gravity should wake the brick and remove drift damping");
@@ -611,6 +711,7 @@ int main()
     primary.SetMonitors({right});
     PHYSICS.Init();
     CheckJoinedBrickLayering();
+    CheckPartialFrames();
     CheckSaveOrigin(both, false);
     CheckSaveOrigin(both, true);
     CheckAchievementSave(primary);
@@ -624,6 +725,7 @@ int main()
     CheckStartingBricks();
     CheckPinnedPile();
     CheckBlockedSnap();
+    CheckFallAccuracy();
     CheckZeroGravityDrift();
     return failures ? 1 : 0;
 }

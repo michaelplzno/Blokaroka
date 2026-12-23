@@ -140,6 +140,26 @@ class Renderer
     // With the ZBuffer we can handle blocks that overlap more correctly.
     std::vector<unsigned int> m_depthBuffer;
 
+    // Snapshot values, never pointers. Loading a save or shipping a creation
+    // can destroy the previous frame's bloks before the next draw.
+    struct Appearance
+    {
+        int x, y;
+        BrickSize size;
+        COLORREF color;
+        int state;
+        bool top, right;
+        bool operator==(const Appearance &other) const;
+        RECT Bounds() const;
+    };
+    std::vector<Appearance> m_previous;
+    std::vector<RECT> m_pending; // One accumulated rectangle per monitor.
+    RECT m_clip{};
+    bool m_drawing = false;
+    bool m_fullRedraw = true;
+    void Damage(RECT area, bool erase);
+    void Clear(const RECT &area);
+
     // Helper function for drawing circles.
     void circlePoints(int cx, int cy, int x, int y, COLORREF color,
                       unsigned int depth, float alpha);

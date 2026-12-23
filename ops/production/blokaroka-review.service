@@ -1,0 +1,24 @@
+[Unit]
+Description=Notify the Blokaroka reviewer of new public train submissions
+After=network-online.target
+ConditionPathExists=/etc/blokaroka/review.env
+
+[Service]
+Type=oneshot
+User=blokaroka-prod
+Group=blokaroka-prod
+EnvironmentFile=/etc/blokaroka/review.env
+ExecStart=/usr/bin/python3 /opt/blokaroka/current/ops/review_mail.py
+StateDirectory=blokaroka-review
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=90
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+# SQLite may create WAL sidecars even for a read-only connection. Keep the
+# database itself mounted read-only and use mode=ro in the worker as well.
+ReadWritePaths=/var/lib/blokaroka
+ReadOnlyPaths=/var/lib/blokaroka/train.sqlite
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

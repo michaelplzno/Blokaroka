@@ -28,6 +28,10 @@ class Physics
 
     void Init();   // Create the physics world.
     void Update(); // Step the physics world.
+    bool AtRest() const
+    {
+        return !m_heldBody.index1 && b2World_GetAwakeBodyCount(m_worldId) == 0;
+    }
     void Draw();   // Draw the physics debug visuals.
 
     // (Re)create the static boundary walls from the outside of the

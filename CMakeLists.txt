@@ -38,6 +38,9 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    # Run explicitly. Timing varies by machine and is never a test assertion.
+    add_executable(render_benchmark EXCLUDE_FROM_ALL tests/render_benchmark.cpp src/app.manifest)
+    target_link_libraries(render_benchmark PRIVATE blokaroka_engine)
     add_executable(train_visit_test tests/train_visit_test.cpp src/app.manifest src/resource.rc)
     target_link_libraries(train_visit_test PRIVATE blokaroka_engine windowsapp)
     add_test(NAME train_visit COMMAND train_visit_test)

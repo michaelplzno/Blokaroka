@@ -22,6 +22,8 @@ In VS Code, install C/C++ and CMake Tools, open the repository folder and choose
 
 Use `BLOKAROKA_TRAIN=offline` for bundled samples only or `local` for the [development server](server/README.md). With the variable unset, the game uses the public train. Use the [staging guide](ops/staging/README.md) for review tests. Never send a personal layout, database or private ticket to a public issue.
 
+For a repeatable performance check, see [Rendering and physics measurements](RENDERING.md).
+
 ## Finding your way around the code
 
 | Feature | Start here |

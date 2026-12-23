@@ -13,6 +13,7 @@ foreach ($fixture in 'rocket','duck','overhang') {
     Copy-Item "$root/tests/cars/$fixture.json" "$OutputFolder/samples/"
 }
 Copy-Item "$stage/backup.py","$PSScriptRoot/http.conf","$PSScriptRoot/install.sh" $ops
+Copy-Item "$PSScriptRoot/review_mail.py","$PSScriptRoot/blokaroka-review.service","$PSScriptRoot/blokaroka-review.timer" $ops
 # Reuse the route allowlist and hardening. Production has its own service
 # account, port, sockets, deployment tree, database and backup schedule.
 foreach ($file in 'blokaroka-staging.service','blokaroka-staging-backup.service',
