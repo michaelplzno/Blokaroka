@@ -3,18 +3,24 @@ setlocal
 title Blokaroka - Review station
 echo.
 echo  Blokaroka staging - Reviewer sign-in
-echo  Copy the code below into the browser. It expires in five minutes.
+echo  Getting a sign-in code and copying it to your clipboard...
 echo.
-ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes swg "sudo -n curl -fsS --unix-socket /run/blokaroka-staging/dock.sock -X POST http://127.0.0.1/local/review-code"
+rem Keep the code inside PowerShell, out of console output and command lines.
+rem Only replace the clipboard after SSH returns one valid code.
+powershell.exe -NoProfile -NonInteractive -STA -Command ^
+    "$ErrorActionPreference = 'Stop';" ^
+    "$code = ssh.exe -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=yes swg 'sudo -n curl -fsS --unix-socket /run/blokaroka-staging/dock.sock -X POST http://127.0.0.1/local/review-code';" ^
+    "if ($LASTEXITCODE -ne 0 -or $code -isnot [string] -or $code -cnotmatch '^[0-9A-F]{20}$') { exit 1 };" ^
+    "Set-Clipboard -Value $code"
 if errorlevel 1 (
     echo.
-    echo Could not get a code. Check your SSH access to swg.
+    echo Could not copy a sign-in code. Check SSH access to swg and try again.
     pause
     exit /b 1
 )
-echo.
-echo.
+echo  Code copied. Press Ctrl+V in the browser, then Enter.
 start "" "https://staging.blokaroka.com/admin"
-echo  After signing in, press any key to close this window.
-pause >nul
-cls
+if errorlevel 1 (
+    echo Open https://staging.blokaroka.com/admin and paste within five minutes.
+    pause
+)

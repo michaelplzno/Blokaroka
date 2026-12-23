@@ -8,6 +8,7 @@ class Element {
   fields = {};
   classList = { toggle() {} };
   hidden = true;
+  focus() { this.focused = true; }
   setAttribute(name, value) { this[name] = value; }
   append(...nodes) { this.children.push(...nodes); }
   replaceChildren() { this.children = []; }
@@ -57,6 +58,7 @@ test('reviewer follows the preview through approval, reports, lookup and sign-ou
   await import('../server/wwwroot/admin.js');
   await settle();
   assert.ok(ui.desk.hidden && !ui.login.hidden);
+  assert.ok(ui.code.focused);
   ui.code.value = 'test-code';
   ui.login.onsubmit(event);
   await settle();

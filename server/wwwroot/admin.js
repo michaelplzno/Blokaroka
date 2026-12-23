@@ -24,6 +24,7 @@ function signedOut() {
   desk.hidden = logout.hidden = true;
   login.hidden = false;
   byId('code').value = '';
+  byId('code').focus();
   notice.replaceChildren();
   view = 'pending';
   skip = 0;

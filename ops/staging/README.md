@@ -26,7 +26,7 @@ Drop a ticket on the [loading platform](https://staging.blokaroka.com/#build) to
 
 ## Review in the browser
 
-1. On the Windows computer with operator access, double-click [Review.cmd](Review.cmd). It opens the [review station](https://staging.blokaroka.com/admin) and prints a one-time code in the terminal. Paste that code into the page and choose **Sign in**. Keep the code private.
+1. On the Windows computer with operator access, double-click [Review.cmd](Review.cmd). It copies a one-time code to your clipboard and opens the [review station](https://staging.blokaroka.com/admin). Press **Ctrl+V** in the code field, then **Enter**. The terminal can close immediately. Keep the code private.
 2. In **Pending builds**, compare the oldest creations with the [sharing rules](https://staging.blokaroka.com/#policy). **Approve** publishes one numbered car and shows its public link. **Decline** closes the submission. Both ask for confirmation.
 3. In **Reported cars**, check the preview and report reasons. **Dismiss reports** leaves the car in place. **Remove car** retires the public link after confirmation. You can also preview a public car by number at the bottom of the page.
 4. Use **Refresh** for new submissions. **Sign out** revokes the current browser session.
