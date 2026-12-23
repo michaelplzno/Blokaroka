@@ -922,10 +922,15 @@ void GameState::PrepareDrawOrder()
     }
 }
 
-void GameState::Draw()
+const std::vector<Blok *> &GameState::DrawOrder()
 {
     PrepareDrawOrder();
-    for (Blok *brick : m_drawOrder)
+    return m_drawOrder;
+}
+
+void GameState::Draw()
+{
+    for (Blok *brick : DrawOrder())
         brick->DrawBlok();
 }
 

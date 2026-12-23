@@ -635,7 +635,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMessage, WPARAM wParam, LPARAM lParam)
     }
 
     case WM_PAINT: {
-        // PresentFrame supplies the whole layered image. Acknowledge this
+        // Windows retains the last layered image. Acknowledge this
         // request so Windows can deliver the next paint when needed.
         ValidateRect(hWnd, nullptr);
         return 0;
@@ -702,37 +702,143 @@ void Renderer::HandleWindows()
         Train::Express.Tick(m_layout, GetTickCount64());
 }
 
-void Renderer::RenderFrame(void)
+bool Renderer::Appearance::operator==(const Appearance &other) const
 {
-    // A zero alpha byte makes the desktop visible between bricks. Clear the
-    // depth at the same time so every frame starts with an empty scene.
-    std::memset(m_Image.pPixels, 0,
-                static_cast<size_t>(m_Image.pitch) * m_Image.height);
-    std::fill(m_depthBuffer.begin(), m_depthBuffer.end(), 0u);
+    return x == other.x && y == other.y && size == other.size &&
+           color == other.color && state == other.state &&
+           top == other.top && right == other.right;
+}
 
-    GAMESTATE.Draw();
-    PHYSICS.Draw();
+RECT Renderer::Appearance::Bounds() const
+{
+    // Include the sloping left face, the raised connector and its antialias
+    // pixel. Win32 excludes the right and bottom edges. DrawBlok includes them.
+    return {x - size.width / 2 - 1, y - size.width - size.height / 4 - 1,
+            x + size.width + 1, y + size.height + 1};
+}
+
+void Renderer::Clear(const RECT &area)
+{
+    for (int y = area.top; y < area.bottom; ++y)
+    {
+        const int count = area.right - area.left;
+        std::memset(m_Image.pPixels + y * m_Image.pitch + area.left * 4, 0,
+                    count * 4);
+        std::fill_n(m_depthBuffer.data() + y * m_Width + area.left, count, 0u);
+    }
+}
+
+void Renderer::Damage(RECT area, bool erase)
+{
+    const RECT desktop{0, 0, m_Width, m_Height};
+    if (!IntersectRect(&area, &area, &desktop))
+        return;
+
+    // Erase only the OLD footprint. A new position already has the correct
+    // background and depth unless something else moved away from it. In that
+    // case its old footprint is also cleared before any artwork is drawn.
+    if (erase)
+        Clear(area);
+    UnionRect(&m_clip, &m_clip, &area);
+    for (int i = 0; i < m_layout.MonitorCount(); ++i)
+    {
+        const auto bounds = m_layout.VirtualRect(i);
+        const RECT monitor{bounds.left, bounds.top, bounds.right, bounds.bottom};
+        RECT part;
+        if (IntersectRect(&part, &area, &monitor))
+        {
+            OffsetRect(&part, -monitor.left, -monitor.top);
+            UnionRect(&m_pending[i], &m_pending[i], &part);
+        }
+    }
+}
+
+void Renderer::RenderFrame()
+{
+    const auto &order = GAMESTATE.DrawOrder();
+    const bool debug = PHYSICS.IsDebugRenderOn();
+    const bool full = m_fullRedraw || debug;
+    m_pending.resize(m_layout.MonitorCount());
+    m_clip = {};
+    if (full)
+        Damage({0, 0, m_Width, m_Height}, true);
+
+    // Compare in painting order, including neighbor flags that affect exposed
+    // faces. A change of order matters when two bloks tie in the depth buffer.
+    const size_t oldCount = m_previous.size();
+    if (order.size() > oldCount)
+        m_previous.resize(order.size());
+    for (size_t i = 0; i < order.size(); ++i)
+    {
+        const Blok &b = *order[i];
+        const Appearance now{b.GetRenderX(), b.GetRenderY(), b.DrawSize(),
+                             b.GetColor(), b.GetRenderState(), b.HasTop(), b.HasRight()};
+        if (!full)
+        {
+            if (i < oldCount && m_previous[i] == now)
+                continue;
+            if (i < oldCount)
+                Damage(m_previous[i].Bounds(), true);
+            Damage(now.Bounds(), false);
+        }
+        m_previous[i] = now;
+    }
+    if (!full)
+        for (size_t i = order.size(); i < oldCount; ++i)
+            Damage(m_previous[i].Bounds(), true);
+    m_previous.resize(order.size());
+
+    // Debug outlines can extend beyond the artwork, so also clear the whole
+    // frame on the first draw after turning off the overlay.
+    m_fullRedraw = debug;
+    if (IsRectEmpty(&m_clip))
+        return;
+
+    m_drawing = true;
+    for (size_t i = 0; i < order.size(); ++i)
+    {
+        const RECT bounds = m_previous[i].Bounds();
+        RECT overlap;
+        if (full || IntersectRect(&overlap, &bounds, &m_clip))
+            order[i]->DrawBlok(*this);
+    }
+    if (debug)
+        PHYSICS.Draw();
+    m_drawing = false;
 }
 
 void Renderer::PresentFrame()
 {
-    // Draw the virtual desktop once. Each monitor window presents its slice
-    // of the same bitmap, including the two halves of a brick across a seam.
+    if (!m_fullRedraw && std::all_of(m_pending.begin(), m_pending.end(),
+                                     [](const RECT &r) { return IsRectEmpty(&r); }))
+        return;
+
     HGDIOBJ previous = SelectObject(m_Image.hdc, m_Image.hBitmap);
     BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
     for (int i = 0; i < m_layout.MonitorCount(); ++i)
     {
+        if (!m_fullRedraw && IsRectEmpty(&m_pending[i]))
+            continue;
         const auto &bounds = m_layout.Monitor(i).bounds;
-        MonitorRect local = m_layout.VirtualRect(i);
+        const auto local = m_layout.VirtualRect(i);
         POINT dest{bounds.left, bounds.top};
         POINT source{local.left, local.top};
         SIZE size{bounds.Width(), bounds.Height()};
-        if (!UpdateLayeredWindow(m_windows[i], nullptr, &dest, &size,
+        // The source offset selects the monitor in the shared DIB. Dirty
+        // coordinates are local to its layered window, including at seams.
+        UPDATELAYEREDWINDOWINFO info{sizeof(info), nullptr, &dest, &size,
+                                     m_Image.hdc, &source, 0, &blend, ULW_ALPHA,
+                                     m_fullRedraw ? nullptr : &m_pending[i]};
+        if (!UpdateLayeredWindowIndirect(m_windows[i], &info) &&
+            !UpdateLayeredWindow(m_windows[i], nullptr, &dest, &size,
                                  m_Image.hdc, &source, 0, &blend, ULW_ALPHA))
-            OutputDebugStringW(
-                L"Blokaroka could not present a monitor window.\n");
+        {
+            OutputDebugStringW(L"Blokaroka could not present a monitor window.\n");
+            m_fullRedraw = true; // Retry on the next frame, even when idle.
+        }
     }
     SelectObject(m_Image.hdc, previous);
+    std::fill(m_pending.begin(), m_pending.end(), RECT{});
 }
 
 bool Renderer::ConfigureDisplays()
@@ -796,6 +902,8 @@ bool Renderer::ConfigureDisplays()
     m_Image = bitmap;
     m_depthBuffer.swap(depth);
     m_windows.swap(windows);
+    m_pending.clear();
+    m_fullRedraw = true;
 
     int dx = m_layout.VirtualLeft() - layout.VirtualLeft();
     int dy = m_layout.VirtualTop() - layout.VirtualTop();
@@ -881,6 +989,13 @@ void Renderer::SetPixel(int x, int y, COLORREF color, unsigned int depth,
 {
     if (x < 0 || x >= m_Width || y < 0 || y >= m_Height)
         return;
+    if (m_drawing)
+    {
+        if (x < m_clip.left || x >= m_clip.right || y < m_clip.top || y >= m_clip.bottom)
+            return;
+    }
+    else
+        m_fullRedraw = true; // Direct drawing outside the retained scene.
 
     unsigned int &pixelDepth = m_depthBuffer[y * m_Width + x];
     if (pixelDepth > depth)
@@ -902,10 +1017,14 @@ void Renderer::Rectangle(int left, int top, int right, int bottom,
 
     // Rectangle endpoints are inclusive. A brick resting against a monitor
     // can cover column zero or the very last pixel of a row.
-    left = (std::max)(left, 0);
-    right = (std::min)(right, m_Width - 1);
-    top = (std::max)(top, 0);
-    bottom = (std::min)(bottom, m_Height - 1);
+    // Clip even unchanged bloks crossing the boundary. Otherwise a repaint
+    // could overwrite an equal-depth neighbor just outside this frame.
+    if (!m_drawing)
+        m_fullRedraw = true;
+    left = (std::max)(left, m_drawing ? int(m_clip.left) : 0);
+    right = (std::min)(right, m_drawing ? int(m_clip.right) - 1 : m_Width - 1);
+    top = (std::max)(top, m_drawing ? int(m_clip.top) : 0);
+    bottom = (std::min)(bottom, m_drawing ? int(m_clip.bottom) - 1 : m_Height - 1);
     if (left > right || top > bottom)
         return;
 

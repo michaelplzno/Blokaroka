@@ -19,6 +19,8 @@ struct OffscreenScene
         RENDER.m_Image.pitch = width * 4;
         RENDER.m_Image.pPixels = pixels.data();
         RENDER.m_depthBuffer.resize(static_cast<size_t>(width) * height);
+        RENDER.m_fullRedraw = true;
+        RENDER.m_pending.clear();
     }
 
     ~OffscreenScene()
@@ -30,6 +32,14 @@ struct OffscreenScene
     }
 
     OffscreenScene(const OffscreenScene &) = delete;
+    static void ForceFullDraw() { RENDER.m_fullRedraw = true; }
+    void Monitors(const std::vector<MonitorInfo> &monitors)
+    {
+        RENDER.m_layout.SetMonitors(monitors);
+    }
+    const auto &Depth() const { return RENDER.m_depthBuffer; }
+    const auto &Pending() const { return RENDER.m_pending; }
+    void Presented() { RENDER.m_pending.clear(); }
     OffscreenScene &operator=(const OffscreenScene &) = delete;
     std::vector<BYTE> pixels;
 };

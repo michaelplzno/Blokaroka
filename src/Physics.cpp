@@ -1,4 +1,6 @@
 #include "Physics.h"
+#include <algorithm>
+#include <cmath>
 
 namespace
 {
@@ -160,18 +162,20 @@ void Physics::Update()
     {
         cappedT = 1.0f / 30.0f;
     }
-    if (m_heldBody.index1 == 0 || cappedT <= 0)
-    {
-        b2World_Step(m_worldId, cappedT, 4);
+    if (cappedT <= 0)
         return;
-    }
-    float speed = MoveHeldBody(cappedT);
+
+    // Keep the solver near 480 small steps per second as frame times vary.
+    // At 30/60/120 Hz that means 16/8/4 substeps. Keep a single world step
+    // per input sample so a drag can still reach the cursor on this frame.
+    const int substeps = std::clamp(int(std::lround(cappedT * 480)), 4, 16);
+    const float speed = m_heldBody.index1 ? MoveHeldBody(cappedT) : 0;
     float limit = b2World_GetMaximumLinearSpeed(m_worldId);
     // One pointer event can cross a 4K screen. Allow that displacement
     // through the continuous solver for this step, then restore the limit.
     if (speed > limit)
         b2World_SetMaximumLinearSpeed(m_worldId, speed);
-    b2World_Step(m_worldId, cappedT, 4);
+    b2World_Step(m_worldId, cappedT, substeps);
     if (speed > limit)
         b2World_SetMaximumLinearSpeed(m_worldId, limit);
 }

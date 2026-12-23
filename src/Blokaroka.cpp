@@ -3,6 +3,7 @@
 #include "GameState.h"
 #include "Physics.h"
 #include "Renderer.h"
+#include "TrainVisit.h"
 #include <intrin.h> // Include for __debugbreak()
 #include <iostream> // Include for logging
 
@@ -104,7 +105,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         RENDER.RenderFrame();
         RENDER.PresentFrame();
 
-        Sleep(1);
+        // A quiet desktop needs no continuous repaint. Wake immediately for
+        // mouse and keyboard input, but keep ticking a train or download.
+        const bool idle = PHYSICS.AtRest() && !Train::Express.Active() &&
+                          GAMESTATE.GetState() == GameState::GS_Static;
+        MsgWaitForMultipleObjectsEx(0, nullptr, idle ? 50 : 1, QS_ALLINPUT,
+                                    MWMO_INPUTAVAILABLE);
     }
 
     RENDER.Shutdown();
