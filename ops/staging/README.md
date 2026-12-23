@@ -2,7 +2,7 @@
 
 **[Get the official free, open-source Windows release on Microsoft Store](https://apps.microsoft.com/detail/9n1chd6cdjdc)** · [Public train](https://blokaroka.com/) · [Source and issues](https://github.com/michaelplzno/Blokaroka)
 
-This page is for 1.3.0 testers and operators. The [staging train](https://staging.blokaroka.com/) uses its own queue, database, tickets and sign-in codes. Never copy a player’s local database here. For public operations use the [production runbook](../production/Launch.md).
+This page is for 1.3.1 testers and operators. The [staging train](https://staging.blokaroka.com/) uses its own queue, database, tickets and sign-in codes. Never copy a player’s local database here. For public operations use the [production runbook](../production/Launch.md).
 
 ## Windows playtest
 
@@ -14,7 +14,7 @@ cmake --build build/staging/windows --config Release
 ./ops/staging/Play.ps1
 ```
 
-Click the railway signal. Compare the passing builds to [car 2](https://staging.blokaroka.com/train/2). Grab one, then call the train again. The shared car should still be there. The launcher sets `BLOKAROKA_TRAIN=staging` for just that process. Shipments take a temporary local ride. A regular 1.3.0 launch uses the public train.
+Click the railway signal. Compare the passing builds to [car 2](https://staging.blokaroka.com/train/2). Grab one, then call the train again. The shared car should still be there. The launcher sets `BLOKAROKA_TRAIN=staging` for just that process. Shipments take a temporary local ride. A regular launch uses the public train.
 
 For an automated read check in a fresh PowerShell session, set `$env:BLOKAROKA_TRAIN='staging'` and run `build/staging/windows/Release/train_visit_test.exe --live`. The test runs on a private Windows desktop and fails if the train falls back to offline samples.
 

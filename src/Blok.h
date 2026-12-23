@@ -27,6 +27,11 @@ class Blok
     {
         return m_size;
     }
+    // Startup animates the artwork independently of the physics body.
+    BrickSize DrawSize() const
+    {
+        return {m_width, m_height};
+    }
     void SetPopWidth(int referenceWidth);
     void ResizeConstruction(BrickSize size);
     bool IsBodyAnchor() const;
@@ -154,7 +159,7 @@ class Blok
     {
         return m_poBottom;
     };
-    int GetRenderState()
+    int GetRenderState() const
     {
         return m_iRenderState;
     };

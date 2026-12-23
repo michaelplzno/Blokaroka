@@ -22,6 +22,25 @@ Bookmark the [public review station](https://blokaroka.com/admin) for Microsoft 
 
 When asked for a code, run [Review.cmd](../../Review.cmd) from the project root on a Windows machine with authorized SSH access. It copies a short-lived single-use code and opens the public station. Paste with Ctrl+V and press Enter within five minutes. An empty pending queue checks for new arrivals every 15 seconds while visible. Use Refresh to update a populated queue. Sign out when done. Restarting the service ends review sessions. Keep codes, cookies and private tickets out of logs, screenshots and issues.
 
+### Email alerts
+
+The production installer enables `blokaroka-review.timer` when the root-owned
+file `/etc/blokaroka/review.env` (mode 600) contains `REVIEW_EMAIL=you@example.org`.
+This is independent of the game and staging. Each minute a separate service
+reads open submission IDs and reported car numbers, then sends counts and the
+review link through FormSubmit. Only the recipient and those notification
+fields reach the provider. No tickets, geometry or sign-in codes go into mail.
+
+The first delivery may require FormSubmit activation in the recipient's inbox.
+Check `journalctl -u blokaroka-review.service` for acceptance or a retry.
+Unconfirmed deliveries retry after an hour while items remain open. New arrivals
+are batched for up to five minutes after a successful send. State lives in
+`/var/lib/blokaroka-review/state.json`. The worker skips items already reviewed
+when it checks. Stop alerts with `systemctl disable --now blokaroka-review.timer`
+and remove the configuration file before the next deploy.
+
+Run `python -B tests/review_mail_test.py` to test locally without sending mail.
+
 ## Build and deploy
 
 From the repository root in PowerShell 7 with the .NET 9 SDK, choose a fresh release name.

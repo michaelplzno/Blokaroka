@@ -7,7 +7,7 @@
 Use Windows, Git, CMake 3.22 or later, Visual Studio 2022 with Desktop development with C++ and a Windows SDK. VS Code with CMake Tools is optional. The repository pins Box2D as a submodule.
 
 ```powershell
-git clone --branch codex/taskbar-express --recurse-submodules https://github.com/michaelplzno/Blokaroka
+git clone --branch v1.3.1 --recurse-submodules https://github.com/michaelplzno/Blokaroka
 cd Blokaroka
 git submodule update --init --recursive
 cmake -S . -B build/windows -G "Visual Studio 17 2022" -A Win32 -DBUILD_TESTING=ON
@@ -21,6 +21,8 @@ If CMake cannot find Box2D, run `git submodule sync` and `git submodule update -
 In VS Code, install C/C++ and CMake Tools, open the repository folder and choose the Visual Studio 2022 Win32 kit. Run **CMake: Configure**, **CMake: Build** and **CMake: Run Without Debugging** with the Blokaroka target. Use the repository's clang-format settings when editing C++.
 
 Use `BLOKAROKA_TRAIN=offline` for bundled samples only or `local` for the [development server](server/README.md). With the variable unset, the game uses the public train. Use the [staging guide](ops/staging/README.md) for review tests. Never send a personal layout, database or private ticket to a public issue.
+
+For a repeatable performance check, see [Rendering and physics measurements](RENDERING.md).
 
 ## Finding your way around the code
 
@@ -43,10 +45,10 @@ Use PowerShell 7 with the Windows SDK packaging tools. The preview build uses a 
 ```powershell
 ./packaging/Build-Msix.ps1 -Preview
 ./packaging/Build-Msix.ps1 -IdentityName $identityName -Publisher $publisher `
-    -PublisherDisplayName $publisherDisplayName -Version 1.3.0.0
+    -PublisherDisplayName $publisherDisplayName -Version 1.3.1.0
 ```
 
-The script writes an x86 MSIX to `AppPackages/`. See the [1.3.0 listing and verification checklist](packaging/Store-1.3.0.md) and [production runbook](ops/production/Launch.md). Building a package does not submit it.
+The script writes an x86 MSIX to `AppPackages/`. See the [1.3.1 listing and verification checklist](packaging/Store-1.3.1.md) and [production runbook](ops/production/Launch.md). Building a package does not submit it.
 
 ## Steam build for Windows
 

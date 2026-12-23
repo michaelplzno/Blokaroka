@@ -2,7 +2,7 @@
 
 **[Get the free, open-source Windows game on Microsoft Store](https://apps.microsoft.com/detail/9n1chd6cdjdc)** · [Public hub](https://blokaroka.com/) · [Report a bug](https://github.com/michaelplzno/Blokaroka/issues)
 
-This guide is for contributors testing 1.3.0. The Store is the official download. The new train features require 1.3.0.
+This guide is for contributors testing 1.3.1. The Store is the official download. The train features require 1.3.0 or later.
 
 The Windows client exports one construction. The ASP.NET Core service uses SQLite to give approved creations stable car numbers. The browser draws the same pieces. All three components live in this GPLv2 repository. The desktop game works offline.
 

@@ -61,7 +61,8 @@ class GameState
                                 // of a run or on reset.
     // Advance the simulation and copy its new positions into this frame.
     void Update(const MonitorLayout &layout);
-    void Draw();         // Draw the current gamestate to the screen.
+    void Draw();
+    const std::vector<Blok *> &DrawOrder();
     void ClearBloks();   // Delete the entire list of Bloks and destroy their
                          // physics entities.
     void RegenPhysics(); // Find any Blok without a physics entity and create

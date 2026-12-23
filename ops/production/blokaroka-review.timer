@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the public train for new review work each minute
+
+[Timer]
+OnBootSec=60
+OnUnitInactiveSec=60
+AccuracySec=5
+
+[Install]
+WantedBy=timers.target
