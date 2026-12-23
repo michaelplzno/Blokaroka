@@ -14,6 +14,12 @@
 #define IDR_DETACH3 114
 #define IDI_ICON2 117
 #define GRAVITY 120
+#define IDD_CALL_TRAIN 121
+#define IDC_CAR_NUMBER 122
+#define IDC_TRAIN_DISPLAY 123
+#define IDR_ROCKET 124
+#define IDR_DUCK 125
+#define IDR_OVERHANG 126
 
 // Next default values for new objects
 //

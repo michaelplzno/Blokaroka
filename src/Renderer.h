@@ -60,6 +60,11 @@ class Renderer
         m_lastMessage[0] = '\0';
     };
 
+    // Borrow a tightly packed BGRA bitmap for offscreen drawing. Its
+    // owner keeps the pixels alive. No windows or input hooks are created.
+    Renderer(unsigned *pixels, int width, int height);
+    unsigned DepthAt(int x, int y) const;
+
     bool InitRenderer(HINSTANCE hInstance);
 
     void Shutdown();
@@ -121,6 +126,7 @@ class Renderer
     bool m_bNeedsPop;
 
   private:
+    friend struct OffscreenScene; // Lets scene tests render a frame without desktop windows.
     int m_Width;  // Size of the window.
     int m_Height; // Size of the window.
 

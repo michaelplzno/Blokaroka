@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily Blokaroka staging snapshot
+
+[Timer]
+OnCalendar=*-*-* 04:20:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

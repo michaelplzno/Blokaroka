@@ -234,18 +234,25 @@ Blok *Physics::OnMouseDown(b2Vec2 p)
     {
 
         Blok *blok = static_cast<Blok *>(b2Body_GetUserData(m_callbackBody));
-        blok->SetStatic(false);
-        m_heldBody = m_callbackBody;
-        m_localGrip = b2Body_GetLocalPoint(m_heldBody, p);
-        m_mouseTarget = p;
-        b2Body_SetBullet(m_heldBody, true);
-        b2Body_SetGravityScale(m_heldBody, 0);
-        b2Body_SetLinearDamping(m_heldBody, 0);
-        b2Body_SetAwake(m_heldBody, true);
+        Hold(blok, p);
         return blok;
     }
 
     return NULL;
+}
+
+// A train pickup already knows the new body's identity. A second point
+// query could accidentally pick up a desktop blok behind the moving car.
+void Physics::Hold(Blok *anchor, b2Vec2 grip)
+{
+    anchor->SetStatic(false);
+    m_heldBody = anchor->Body();
+    m_localGrip = b2Body_GetLocalPoint(m_heldBody, grip);
+    m_mouseTarget = grip;
+    b2Body_SetBullet(m_heldBody, true);
+    b2Body_SetGravityScale(m_heldBody, 0);
+    b2Body_SetLinearDamping(m_heldBody, 0);
+    b2Body_SetAwake(m_heldBody, true);
 }
 
 float Physics::MoveHeldBody(float seconds)

@@ -38,6 +38,7 @@ class Physics
     void DestroyBody(b2BodyId body);
 
     Blok *OnMouseDown(b2Vec2 p);
+    void Hold(Blok *anchor, b2Vec2 grip);
     void OnMouseMove(b2Vec2 p);
     void OnMouseUp();
     void ResizeMouseAnchor(b2BodyId body, BrickSize oldSize, BrickSize newSize);

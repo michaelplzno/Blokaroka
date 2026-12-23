@@ -17,6 +17,8 @@
 #include <map>
 #include <string>
 
+#include <memory>
+
 // Basic Primary Color Scheme.
 #define COLOR_WHITE RGB(242, 243, 242)
 #define COLOR_RED RGB(196, 40, 27)
@@ -70,15 +72,24 @@ class GameState
     int GetState();     // Get the current game state.
 
     void SetDragging(Blok *poDragged, int x, int y);
+    Blok *HeldBlok() const { return m_poSelectedBlok; }
+    bool LoadShipment();
+    void ReturnShipment();
+    void ConfirmShipment() { m_shipment.clear(); }
+    bool GrabCargo(std::vector<std::unique_ptr<Blok>> &load, Blok *anchor,
+                   LayoutPoint origin, LayoutPoint at, const MonitorLayout &layout);
     void MoveSelected(int x, int y, int deltaX, int deltaY);
     void SetSplitDragging(Blok *poDragged, int x, int y);
 
     Blok *GetBlokAt(int x, int y);
 
+    enum Milestone { FirstSnap = 1, HighFive = 2, ColorTheory = 4 };
+    void RecordJoin(const Blok &joined);
+    bool HasMilestone(Milestone goal) const { return (m_milestones & goal) != 0; }
     void PlayAttach(); // Play a random attach sound.
     void PlayDetach(); // Play a random detach sound.
 
-    void DumpGamestate(
+    bool DumpGamestate(
         std::wstring cstrName); // Write the current gamestate to a file.
     bool ReadGamestate(
         std::wstring cstrName,
@@ -126,6 +137,7 @@ class GameState
     void PrepareDrawOrder();
     void SnapContacts(const MonitorLayout &layout);
     void TryContactSnap(Blok *upper, Blok *lower, const MonitorLayout &layout);
+    unsigned m_milestones = 0;
     bool m_autoSnap = true;
     std::vector<b2ContactData> m_contacts;
     struct SnapPair
@@ -140,6 +152,10 @@ class GameState
     // Scratch space reused between frames as bricks are joined and split.
     std::vector<size_t> m_groupWriteOffsets;
     std::vector<Blok *> m_drawOrder;
+
+    // Keep ownership until the dock confirms the delivery. These bloks
+    // are off the desktop, outside physics and out of the desktop save.
+    std::vector<std::unique_ptr<Blok>> m_shipment;
 
     bool m_bMateUp = false; // True if the mate is above the current blok.
 

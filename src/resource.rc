@@ -1,4 +1,23 @@
 #include "resource.h"
+#include <winres.h>
+
+// The offline demonstration uses exactly the same fixtures as the hub.
+IDR_ROCKET RCDATA "../tests/cars/rocket.json"
+IDR_DUCK RCDATA "../tests/cars/duck.json"
+IDR_OVERHANG RCDATA "../tests/cars/overhang.json"
+
+IDD_CALL_TRAIN DIALOGEX 0, 0, 215, 106
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Call the train"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT "Start with car number (blank for newest)", -1, 10, 8, 195, 11
+    EDITTEXT IDC_CAR_NUMBER, 10, 21, 195, 15, ES_NUMBER | ES_AUTOHSCROLL
+    LTEXT "Display", -1, 10, 42, 195, 11
+    COMBOBOX IDC_TRAIN_DISPLAY, 10, 54, 195, 85, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    DEFPUSHBUTTON "Call the train", IDOK, 66, 80, 76, 17
+    PUSHBUTTON "Cancel", IDCANCEL, 148, 80, 57, 17
+END
 
 // Icon resources
 IDI_ICON1 ICON "../blokarokaicon.ico"

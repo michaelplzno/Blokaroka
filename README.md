@@ -4,15 +4,13 @@
 
 Blokaroka is a **free, open-source** desktop toy by Silverware Games. Build a tower beside your work, scatter colorful bloks across your monitors or turn gravity off and let them float. Play offline without an account. The [GPL v2 license](LICENSE) and source are here for anyone to inspect and improve.
 
-![Blokaroka on Windows](Blokaroka.PNG)
+![Taskbar Express carrying a rocket and a duck past a village of bloks](packaging/store/taskbar-express.png)
 
 ## How to play
 
 - Left-drag a blok to move it. Snap two pieces together and drag the connected build.
 - Right-drag to split a construction. Use the taskbar controls for colors, gravity, saving and loading.
-- Press Escape to close the current menu. During ordinary play it saves your layout and exits.
-
-This branch contains the 1.2.0 desktop game. You can [browse the Taskbar Express](https://blokaroka.com/?t=github) in your browser. Calling the train from your desktop requires Blokaroka 1.3.0 or later.
+- Press Escape to close the current menu or dismiss a train. During ordinary play it saves your layout and exits.
 
 ## How to report a bug
 
@@ -23,6 +21,22 @@ This branch contains the 1.2.0 desktop game. You can [browse the Taskbar Express
 **GitHub issues are public.** Crop screenshots to hide personal information. Never attach a private train ticket, sign-in code or personal save file.
 
 To flag an inappropriate creation, use **Report a car** below the [community train](https://blokaroka.com/?t=github#report). Select a reason and send the report to the reviewers.
+
+## Taskbar Express in 1.3.0
+
+Calling the train from your desktop requires **1.3.0** or later. You can browse the [train](https://blokaroka.com/?t=github) in a browser even without installing the game.
+
+**Call the train.** Click the railway signal above the taskbar. Up to five community builds pass by. Grab one directly from a moving car. The shared car stays on the train. Watching a ride leaves your layout alone. Without a connection the signal can bring the bundled examples.
+
+**Take a practice ride.** Drag a connected build to the striped flatcar. The lamps turn green if it fits. Let go to send it around once. It comes back to your desktop unless you grab it first.
+
+**Share deliberately.** Hold Shift at green lamps until the sign says “Release for public review”, then release the mouse. The build leaves your desktop. Only its colors, pieces and connections go to review. An approved creation gets a numbered car that anyone can see and copy. Read the [sharing rules](https://blokaroka.com/?t=github#policy).
+
+**Keep your private ticket.** Before sending, the game saves the build and its ticket under `%LOCALAPPDATA%\Blokaroka\TrainTickets`. Ctrl-click the signal and choose the ticket to grab a local copy again, even offline. Drop the ticket on the [loading platform](https://blokaroka.com/?t=github#build) to check status, retry a lost reply, get the approved link or withdraw. Anyone with your ticket can withdraw that creation. If delivery fails, the build returns. Check the ticket before sending again.
+
+**Export a copy.** In the taskbar controls, choose **Taskbar Express → Export train car**, then click a blok. This saves one connected build as JSON without uploading it. A car fits 16 bloks across by 12 rows. The hub can preview the JSON before you send it.
+
+The signal fetches cars only when called. With ordinary solo play there is no background feed. Right-click the signal to hide it. **Call the train** in the taskbar controls brings it back after the visit. **Call earlier cars** and **Choose a car number or display** let you explore longer trains.
 
 ## Changes in earlier releases
 

@@ -7,7 +7,7 @@
 Use Windows, Git, CMake 3.22 or later, Visual Studio 2022 with Desktop development with C++ and a Windows SDK. VS Code with CMake Tools is optional. The repository pins Box2D as a submodule.
 
 ```powershell
-git clone --recurse-submodules https://github.com/michaelplzno/Blokaroka
+git clone --branch codex/taskbar-express --recurse-submodules https://github.com/michaelplzno/Blokaroka
 cd Blokaroka
 git submodule update --init --recursive
 cmake -S . -B build/windows -G "Visual Studio 17 2022" -A Win32 -DBUILD_TESTING=ON
@@ -20,46 +20,72 @@ If CMake cannot find Box2D, run `git submodule sync` and `git submodule update -
 
 In VS Code, install C/C++ and CMake Tools, open the repository folder and choose the Visual Studio 2022 Win32 kit. Run **CMake: Configure**, **CMake: Build** and **CMake: Run Without Debugging** with the Blokaroka target. Use the repository's clang-format settings when editing C++.
 
+Use `BLOKAROKA_TRAIN=offline` for bundled samples only or `local` for the [development server](server/README.md). With the variable unset, the game uses the public train. Use the [staging guide](ops/staging/README.md) for review tests. Never send a personal layout, database or private ticket to a public issue.
+
 ## Finding your way around the code
 
-Start in `src/Blokaroka.cpp`. The loop in `WinMain` reads desktop input, steps
-Box2D, copies the new positions to the bloks, and presents one transparent frame over the desktop.
-
-| If you want to change a feature | Start here |
+| Feature | Start here |
 | --- | --- |
-| How dragging, snapping, and splitting work | `src/GameState.cpp` coordinates the interaction. `src/Blok.cpp` maintains the links to neighboring bloks. |
-| Gravity or the borders of the desktop | `src/Physics.cpp` creates the Box2D world and its boundaries. A connected construction shares one body, with one shape per blok. |
-| The look of a blok | `Blok::DrawBlok` draws the face, edges, and connector. `Renderer::SetPixel` handles transparency and overlap. |
-| Mouse input, the controls menu, or the overlay window | `src/Renderer.cpp` translates Windows events into game actions and sends the finished bitmap to Windows. |
-| Which parts of a layout survive a restart | `GameState::DumpGamestate` writes blok positions, colors, and neighbor indices. `ReadGamestate` reconnects the bloks when the file is opened. |
+| Desktop loop, standalone and Steam saves | `src/Blokaroka.cpp` |
+| Dragging, snapping, splitting and layout persistence | `src/GameState.cpp` and `src/Blok.cpp` |
+| Gravity, collisions and monitor boundaries | `src/Physics.cpp` and `src/MonitorLayout.cpp` |
+| Blok artwork, input and overlay windows | `src/Renderer.cpp` and `Blok::DrawBlok` |
+| Signal, moving flatcars, direct pickup and shipping | `src/TrainVisit.cpp` and `src/TrainArt.cpp` |
+| Portable builds, HTTPS and tickets | `src/TrainCar.cpp` and `src/TrainFeed.cpp` |
+| Hub, queue, moderation and statistics | [Server guide](server/README.md) |
 
-Two coordinate systems meet here. Windows counts pixels downward from the top
-of the screen. Box2D counts upward in world units. Use `Renderer::Pixel` to
-convert at that boundary. Bloks also have separate render positions so the
-startup animation can grow an attached construction without moving its physics body.
+Windows counts screen pixels downwards. Box2D counts upwards in world units. Use `Renderer::Pixel` at that boundary. Connected bloks share a body, with separate shapes for each blok. The renderer can animate their positions without moving the simulation.
 
 ## Microsoft Store package
 
-On Windows with Visual Studio 2022 Desktop development with C++, CMake 3.22+
-and the Windows SDK, run the following from a checkout with the pinned
-`extern/box2d` submodule populated. This builds an x86 Release executable and
-validates and packs it into an MSIX under `AppPackages/`.
+Use PowerShell 7 with the Windows SDK packaging tools. The preview build uses a local test identity. For a Store submission, set the three identity values from Partner Center. The uploaded version must increase and end in zero.
 
 ```powershell
-.\packaging\Build-Msix.ps1 -Preview
+./packaging/Build-Msix.ps1 -Preview
+./packaging/Build-Msix.ps1 -IdentityName $identityName -Publisher $publisher `
+    -PublisherDisplayName $publisherDisplayName -Version 1.3.0.0
 ```
 
-For a submission, use the three values from **Product identity** under **Product management** in Partner Center. Supply a version higher than the
-previous Store submission, with the fourth component set to zero.
+The script writes an x86 MSIX to `AppPackages/`. See the [1.3.0 listing and verification checklist](packaging/Store-1.3.0.md) and [production runbook](ops/production/Launch.md). Building a package does not submit it.
 
-```powershell
-.\packaging\Build-Msix.ps1 -IdentityName $identityName -Publisher $publisher `
-    -PublisherDisplayName $publisherDisplayName -Version 1.2.0.0
-```
+## Steam build for Windows
 
-Upload the resulting Store-identity MSIX in the submission's **Packages**
-section. Microsoft signs it during submission. For certification notes,
-Blokaroka uses `runFullTrust` for its native Win32 desktop overlay, mouse
-interaction, Escape-to-exit keyboard hook, and notification-area menu.
-For a packaged smoke test, drag and connect bloks, exit from the controls menu, and
-relaunch to verify the layout. [Microsoft Store signing guidance](https://learn.microsoft.com/en-us/windows/msix/package/sign-msix-package-guide)
+Run `./packaging/Build-Steam.ps1` in PowerShell. The resulting ZIP contains
+the x86 Windows executable, its buildable source, and the Blokaroka and Box2D
+licenses. Run the executable directly to use the usual standalone layout.
+
+For the Steam launch option, select **Windows**, executable `Blokaroka.exe`,
+and arguments `--steam`. This selects a dedicated Steam save. Players can
+bring an existing construction across using **Save** and **Load** in the taskbar
+menu. The Steam save contains the layout, gravity setting, and earned milestones.
+
+In Steamworks, enable Steam Auto-Cloud and configure the following rule.
+
+| Setting | Value |
+| --- | --- |
+| Root | `WinAppDataRoaming` |
+| Subdirectory | `Blokaroka/Steam` |
+| Pattern | `gamestate.blok` |
+| Recursive | No |
+| Per-user quota | 10 MiB and 1 file |
+
+Use developer-only Cloud support during QA. Close the game on the first PC,
+wait for Steam to finish syncing, then launch on another PC with the same
+Steam account and verify the layout and milestones. The local slot belongs
+to the Windows profile, so Steam users sharing one Windows login also share
+its local slot. Manual exports are outside this sync rule.
+
+The taskbar menu shows **First Snap** for connecting two bloks, **High Five**
+for building a vertical column of five, and **Color Theory** for connecting
+three colors in one construction. These are in-game achievements. Publishing
+Steam profile achievements also needs Steamworks definitions and a client
+integration. This depot uses Steam Auto-Cloud without linking the Steamworks SDK.
+
+Once Valve assigns the product and Windows depot IDs, pass both to
+`./packaging/Build-Steam.ps1 -AppId <app-id> -DepotId <depot-id>`. The output
+directory includes `app_build.vdf`. In an authenticated SteamCMD session run
+`run_app_build "<absolute path to app_build.vdf>"`, then assign the resulting
+build ID to the private test branch in Steamworks.
+
+[Steam Cloud](https://partner.steamgames.com/doc/features/cloud) ·
+[SteamPipe uploads](https://partner.steamgames.com/doc/sdk/uploading)

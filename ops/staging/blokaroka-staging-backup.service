@@ -1,0 +1,12 @@
+[Unit]
+Description=Back up and verify the Blokaroka staging train
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/python3 /opt/blokaroka-staging/current/ops/backup.py
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ReadWritePaths=/var/backups/blokaroka-staging

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Blokaroka VERSION 1.2.0 LANGUAGES CXX)
+project(Blokaroka VERSION 1.3.0 LANGUAGES CXX)
 
 # Box2D uses the static MSVC runtime. Choose the same default for the game
 # so both sides of the library boundary use the same allocator.
@@ -16,10 +16,20 @@ add_library(blokaroka_engine STATIC
     src/Physics.cpp
     src/Renderer.cpp
     src/MonitorLayout.cpp
+    src/TrainCar.cpp
+    src/TrainFeed.cpp
+    src/TrainArt.cpp
+    src/TrainVisit.cpp
 )
-target_link_libraries(blokaroka_engine PUBLIC box2d)
+target_compile_features(blokaroka_engine PUBLIC cxx_std_17)
+target_link_libraries(blokaroka_engine PUBLIC box2d PRIVATE windowsapp winhttp bcrypt)
+if(MSVC)
+    # Check floating-point JSON values before converting them to integers.
+    set_source_files_properties(src/TrainFeed.cpp PROPERTIES COMPILE_OPTIONS "/fp:precise")
+endif()
 add_executable(Blokaroka WIN32 src/Blokaroka.cpp src/app.manifest src/resource.rc)
 target_link_libraries(Blokaroka PRIVATE blokaroka_engine)
+target_compile_features(Blokaroka PRIVATE cxx_std_17)
 if(MSVC)
     target_compile_options(blokaroka_engine PRIVATE $<$<CONFIG:Release>:/fp:fast>)
     target_compile_options(Blokaroka PRIVATE $<$<CONFIG:Release>:/fp:fast>)
@@ -28,6 +38,15 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(train_visit_test tests/train_visit_test.cpp src/app.manifest src/resource.rc)
+    target_link_libraries(train_visit_test PRIVATE blokaroka_engine windowsapp)
+    add_test(NAME train_visit COMMAND train_visit_test)
+    add_test(NAME train_pickup COMMAND train_visit_test --desktop)
+    set_tests_properties(train_pickup PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
+    add_executable(train_car_test tests/train_car_test.cpp)
+    target_link_libraries(train_car_test PRIVATE blokaroka_engine)
+    add_test(NAME train_car COMMAND train_car_test
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/cars")
     add_executable(monitor_layout_test tests/monitor_layout_test.cpp)
     target_link_libraries(monitor_layout_test PRIVATE blokaroka_engine)
     add_test(NAME monitor_layout COMMAND monitor_layout_test)

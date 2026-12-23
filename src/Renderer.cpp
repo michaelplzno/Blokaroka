@@ -1,4 +1,6 @@
 #include "Renderer.h"
+#include "TrainCar.h"
+#include "TrainVisit.h"
 #include <algorithm>
 #include <cstring>
 
@@ -83,6 +85,38 @@ void Renderer::Pixel::SetFromPhysics(b2Vec2 physicsPoint)
            static_cast<int>(std::lround(physicsPoint.y * PHYSICS_TO_PIXELS));
 }
 
+// While a menu or file picker is open, Escape belongs to Windows.
+static bool controlsOpen = false;
+static bool choosingCar = false;
+
+static void SaveTrainCar(HWND owner, const TrainCar::Export &car)
+{
+    if (!car.error.empty())
+    {
+        MessageBoxW(owner, car.error.c_str(), L"Can't export this train car",
+                    MB_OK | MB_ICONWARNING);
+        return;
+    }
+    wchar_t path[MAX_PATH] = L"train-car.json";
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = owner;
+    dialog.lpstrTitle = L"Export a local copy of this train car";
+    dialog.lpstrFile = path;
+    dialog.nMaxFile = ARRAYSIZE(path);
+    dialog.lpstrFilter = L"Blokaroka train car (*.json)\0*.json\0";
+    dialog.lpstrDefExt = L"json";
+    dialog.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetSaveFileNameW(&dialog))
+        return;
+    std::ofstream file(path, std::ios::binary);
+    file << car.json;
+    file.close();
+    if (!file)
+        MessageBoxW(owner, L"Could not write the train car file.",
+                    L"Export failed", MB_OK | MB_ICONERROR);
+}
+
 // Windows hit-tests the alpha channel of each layered window. A visible brick
 // receives ordinary mouse messages. Transparent desktop pixels pass straight
 // through. Capture keeps an active drag working across brick and monitor edges.
@@ -108,15 +142,32 @@ static void HandleBrickMouse(HWND window, UINT message, LPARAM position)
         if (GetCapture() == window &&
             (message == WM_RBUTTONUP) == RENDER.m_bRight)
         {
+            if (message == WM_LBUTTONUP)
+                Train::Express.Drop(screen);
             PHYSICS.OnMouseUp();
             GAMESTATE.SetState(GameState::GS_Static);
             RENDER.m_bRight = false;
             ReleaseCapture();
         }
     }
-    else if (GAMESTATE.GetState() == GameState::GS_Static)
+    else if (!controlsOpen && GAMESTATE.GetState() == GameState::GS_Static)
     {
         const bool split = message == WM_RBUTTONDOWN;
+        if (choosingCar)
+        {
+            choosingCar = false;
+            // Right-click cancels the pick without detaching anything.
+            if (split)
+                return;
+            const auto *brick = GAMESTATE.GetBlokAt(at.x, at.y);
+            if (!brick)
+                return;
+            // Take a complete copy before entering the modal dialog loop.
+            controlsOpen = true;
+            SaveTrainCar(window, TrainCar::Capture(*brick));
+            controlsOpen = false;
+            return;
+        }
         if (split)
         {
             Blok *brick = GAMESTATE.GetBlokAt(at.x, at.y);
@@ -143,8 +194,15 @@ static void HandleBrickMouse(HWND window, UINT message, LPARAM position)
     RENDER.m_iLastMouseY = at.y;
 }
 
-// While the menu or one of its dialogs is open, Escape belongs to Windows.
-static bool controlsOpen = false;
+static void HandleEscape()
+{
+    if (choosingCar)
+        choosingCar = false;
+    else if (Train::Express.Active())
+        Train::Express.Dismiss();
+    else
+        g_bIsAppAlive = false;
+}
 
 LRESULT CALLBACK KeyHookWndProc(int nCode, WPARAM wParam, LPARAM lParam)
 { // WH_MOUSE hook procedure
@@ -159,8 +217,7 @@ LRESULT CALLBACK KeyHookWndProc(int nCode, WPARAM wParam, LPARAM lParam)
         case WM_KEYDOWN: {
             if (hook.vkCode == VK_ESCAPE && !controlsOpen)
             {
-                PostQuitMessage(0);
-                g_bIsAppAlive = false;
+                HandleEscape();
 
                 return 1;
             }
@@ -199,6 +256,89 @@ static void AddGravityThumbnailButton(HWND window, HINSTANCE instance)
     CoUninitialize();
 }
 
+static int TrainMonitor()
+{
+    const auto &layout = RENDER.GetLayout();
+    POINT point{};
+    GetCursorPos(&point);
+    int index = layout.MonitorIndexAtScreen(point.x, point.y);
+    return index < 0 ? layout.PrimaryIndex() : index;
+}
+
+// The quick action uses the taskbar under the pointer. This dialog also
+// lets players with one taskbar send a visit to a different monitor.
+static INT_PTR CALLBACK TrainOptions(HWND dialog, UINT message, WPARAM w, LPARAM)
+{
+    const auto &layout = RENDER.GetLayout();
+    if (message == WM_INITDIALOG)
+    {
+        for (int i = 0; i < layout.MonitorCount(); ++i)
+        {
+            const auto &m = layout.Monitor(i);
+            auto name = L"Display " + std::to_wstring(i + 1) + L"  (" +
+                        std::to_wstring(m.bounds.Width()) + L" x " +
+                        std::to_wstring(m.bounds.Height()) + L")";
+            if (m.primary)
+                name += L"  Primary";
+            SendDlgItemMessageW(dialog, IDC_TRAIN_DISPLAY, CB_ADDSTRING, 0,
+                                reinterpret_cast<LPARAM>(name.c_str()));
+        }
+        SendDlgItemMessageW(dialog, IDC_TRAIN_DISPLAY, CB_SETCURSEL, TrainMonitor(), 0);
+        SendDlgItemMessageW(dialog, IDC_CAR_NUMBER, EM_SETLIMITTEXT, 17, 0);
+        return TRUE;
+    }
+    if (message != WM_COMMAND)
+        return FALSE;
+    if (LOWORD(w) == IDOK)
+    {
+        wchar_t text[18]{};
+        GetDlgItemTextW(dialog, IDC_CAR_NUMBER, text, ARRAYSIZE(text));
+        wchar_t *end;
+        Train::Number number = std::wcstoll(text, &end, 10);
+        if (*text && (*end || number < 1 || number > Train::MaxNumber))
+        {
+            MessageBoxW(dialog, L"Enter a positive car number or leave it blank.",
+                        L"Call the train", MB_OK);
+            return TRUE;
+        }
+        int index = int(SendDlgItemMessageW(dialog, IDC_TRAIN_DISPLAY,
+                                             CB_GETCURSEL, 0, 0));
+        if (index >= 0 && index < layout.MonitorCount())
+            Train::Express.Call(layout.Monitor(index), number);
+    }
+    else if (LOWORD(w) != IDCANCEL)
+        return FALSE;
+    EndDialog(dialog, LOWORD(w));
+    return TRUE;
+}
+
+// Keep the less common browsing and file tools together. Calling the
+// train and loading a creation both work directly on the desktop.
+static void AddTrainTools(HMENU parent)
+{
+    HMENU menu = CreatePopupMenu();
+    if (!menu)
+        return;
+    if (Train::Express.Status())
+        AppendMenuW(menu, MF_GRAYED, 0, Train::Express.Status());
+    if (Train::Express.Active())
+        AppendMenuW(menu, MF_STRING, MENU_TRAIN_DISMISS, L"Dismiss train");
+    else
+    {
+        AppendMenuW(menu, MF_STRING, MENU_TRAIN, L"Call the train");
+        AppendMenuW(menu, MF_STRING, MENU_TRAIN_OPTIONS,
+                    L"Choose a car number or display...");
+        if (Train::Express.HasEarlier())
+            AppendMenuW(menu, MF_STRING, MENU_TRAIN_EARLIER, L"Call earlier cars");
+    }
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING, MENU_EXPORT_CAR,
+                L"Export train car... (click a blok, Esc to cancel)");
+    if (!AppendMenuW(parent, MF_POPUP, reinterpret_cast<UINT_PTR>(menu),
+                     L"Taskbar Express"))
+        DestroyMenu(menu);
+}
+
 static UINT ShowControlsMenu(HWND window)
 {
     HMENU menu = CreatePopupMenu();
@@ -231,6 +371,19 @@ static UINT ShowControlsMenu(HWND window)
         AppendMenuW(menu, MF_STRING, MENU_DEBUG_DRAW_ON,
                     L"Turn Debug Draw ON");
     AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+    if (HMENU achievements = CreatePopupMenu())
+    {
+        auto add = [&](GameState::Milestone goal, const wchar_t *label) {
+            UINT check = GAMESTATE.HasMilestone(goal) ? MF_CHECKED : MF_UNCHECKED;
+            AppendMenuW(achievements, MF_STRING | MF_GRAYED | check, 0, label);
+        };
+        add(GameState::FirstSnap, L"First Snap - Join two bloks");
+        add(GameState::HighFive, L"High Five - Build a column five bloks tall");
+        add(GameState::ColorTheory, L"Color Theory - Join three colors in one build");
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(achievements), L"Achievements");
+    }
+    AddTrainTools(menu);
+    AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
     AppendMenuW(menu, MF_STRING, MENU_RESET, L"Reset");
     AppendMenuW(menu, MF_STRING, MENU_SAVE, L"Save");
     AppendMenuW(menu, MF_STRING, MENU_LOAD, L"Load");
@@ -251,6 +404,16 @@ static void HandleMenuCommand(HWND owner, WPARAM wParam)
     {
         g_bIsAppAlive = false;
     }
+    else if (wParam == MENU_TRAIN || wParam == MENU_TRAIN_EARLIER)
+        Train::Express.Call(RENDER.GetLayout().Monitor(TrainMonitor()), 0,
+                            wParam == MENU_TRAIN_EARLIER);
+    else if (wParam == MENU_TRAIN_OPTIONS)
+        DialogBoxW(RENDER.m_hInstance, MAKEINTRESOURCEW(IDD_CALL_TRAIN),
+                   owner, TrainOptions);
+    else if (wParam == MENU_TRAIN_DISMISS)
+        Train::Express.Dismiss();
+    else if (wParam == MENU_EXPORT_CAR)
+        choosingCar = true;
     else if (wParam == MENU_RESET)
     {
         int answer =
@@ -344,8 +507,8 @@ static void HandleMenuCommand(HWND owner, WPARAM wParam)
         {
             std::wstringstream wss;
             wss << szFile;
-            GAMESTATE.ClearBloks();
-            GAMESTATE.ReadGamestate(wss.str(), RENDER.GetLayout());
+            if (!GAMESTATE.ReadGamestate(wss.str(), RENDER.GetLayout()))
+                MessageBoxW(owner, L"Could not read that brick layout.", L"Blokaroka", MB_OK);
 
             RENDER.RenderFrame();
             RENDER.PresentFrame();
@@ -414,6 +577,7 @@ static LRESULT CALLBACK ControlsProc(HWND window, UINT message, WPARAM wParam,
         if (!IsIconic(window) && !controlsOpen)
         {
             controlsOpen = true;
+            choosingCar = false;
             UINT command = ShowControlsMenu(window);
             if (command)
                 HandleMenuCommand(window, command);
@@ -437,6 +601,13 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMessage, WPARAM wParam, LPARAM lParam)
     // Switch the windows message to figure out what it is
     switch (uMessage)
     {
+    case WM_SETCURSOR:
+        if (choosingCar && LOWORD(lParam) == HTCLIENT)
+        {
+            SetCursor(LoadCursor(nullptr, IDC_CROSS));
+            return TRUE;
+        }
+        return DefWindowProc(hWnd, uMessage, wParam, lParam);
     case WM_MOUSEMOVE:
     case WM_LBUTTONDOWN:
     case WM_RBUTTONDOWN:
@@ -456,7 +627,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMessage, WPARAM wParam, LPARAM lParam)
     {
         if (wParam == VK_ESCAPE && !controlsOpen)
         {
-            g_bIsAppAlive = false;
+            HandleEscape();
             return 1;
         }
 
@@ -486,6 +657,25 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMessage, WPARAM wParam, LPARAM lParam)
 
 Renderer RENDER;
 
+Renderer::Renderer(unsigned *pixels, int width, int height) : Renderer()
+{
+    m_Width = m_Image.width = width;
+    m_Height = m_Image.height = height;
+    m_Image.pitch = width * sizeof(unsigned);
+    m_Image.pPixels = reinterpret_cast<BYTE *>(pixels);
+    const size_t count = static_cast<size_t>(width) * height;
+    m_depthBuffer.resize(count);
+    std::fill_n(pixels, count, 0u);
+}
+
+unsigned Renderer::DepthAt(int x, int y) const
+{
+    if (x < 0 || y < 0 || x >= m_Width || y >= m_Height ||
+        !m_Image.pPixels[y * m_Image.pitch + x * 4 + 3])
+        return 0;
+    return m_depthBuffer[y * m_Width + x];
+}
+
 void Renderer::HandleWindows()
 {
     // Process queued input before the next physics step.
@@ -508,6 +698,8 @@ void Renderer::HandleWindows()
         m_displayChanged = false;
         ConfigureDisplays();
     }
+    if (g_bIsAppAlive)
+        Train::Express.Tick(m_layout, GetTickCount64());
 }
 
 void Renderer::RenderFrame(void)
@@ -860,6 +1052,7 @@ void Renderer::circlePoints(int cx, int cy, int x, int y, COLORREF color,
 
 void Renderer::Shutdown()
 {
+    Train::Express.Shutdown();
     DestroyWindow(m_controls);
     for (HWND window : m_windows)
         DestroyWindow(window);

@@ -91,7 +91,12 @@ static COLORREF Shade(COLORREF color, float brightness)
                channel(GetBValue(color)));
 }
 
-void Blok::DrawBlok()
+void Blok::DrawBlok() const
+{
+    DrawBlok(RENDER);
+}
+
+void Blok::DrawBlok(Renderer &target) const
 {
     const float brightness = m_iRenderState == BRS_GLOW ? 1.5f : 1.0f;
     const float fAlpha = m_iRenderState == BRS_NO_ATTACH ? 0.5f : 1.0f;
@@ -100,43 +105,43 @@ void Blok::DrawBlok()
     const COLORREF brightest = Shade(m_wColor, 2.25f);
     const COLORREF normal = Shade(m_wColor, brightness);
 
-    const unsigned int depth = ComputeDepth();
-    RENDER.Rectangle(m_iRenderX, m_iRenderY, m_iRenderX + m_width,
+    const unsigned int depth = ComputeDepth(target);
+    target.Rectangle(m_iRenderX, m_iRenderY, m_iRenderX + m_width,
                      m_iRenderY + m_height, normal, depth, fAlpha);
 
     for (int i = 0; i < m_width / 2; i++)
     {
         if (i + 1 >= m_width / 2)
         {
-            RENDER.VerticalLine(m_iRenderY - i, m_iRenderY + m_height - i,
+            target.VerticalLine(m_iRenderY - i, m_iRenderY + m_height - i,
                                 m_iRenderX - i, 0, depth, fAlpha);
-            RENDER.HorizontalLine(m_iRenderX - i, m_iRenderX + m_width - i,
+            target.HorizontalLine(m_iRenderX - i, m_iRenderX + m_width - i,
                                   m_iRenderY - i, 0, depth, fAlpha);
         }
         else
         {
-            RENDER.VerticalLine(m_iRenderY - i, m_iRenderY + m_height - i,
+            target.VerticalLine(m_iRenderY - i, m_iRenderY + m_height - i,
                                 m_iRenderX - i, darker, depth, fAlpha);
-            RENDER.HorizontalLine(m_iRenderX - i, m_iRenderX + m_width - i,
+            target.HorizontalLine(m_iRenderX - i, m_iRenderX + m_width - i,
                                   m_iRenderY - i, brighter, depth, fAlpha);
         }
 
-        RENDER.SetPixel(m_iRenderX - i, m_iRenderY + m_height - i, 0, depth,
+        target.SetPixel(m_iRenderX - i, m_iRenderY + m_height - i, 0, depth,
                         fAlpha);
 
         if (m_poRight == NULL)
         {
-            RENDER.SetPixel(m_iRenderX + m_width - i, m_iRenderY - i, 0, depth,
+            target.SetPixel(m_iRenderX + m_width - i, m_iRenderY - i, 0, depth,
                             fAlpha);
         }
     }
 
-    RENDER.HorizontalLine(m_iRenderX, m_iRenderX + m_width,
+    target.HorizontalLine(m_iRenderX, m_iRenderX + m_width,
                           m_iRenderY + m_height, 0, depth, fAlpha);
 
     if (m_poRight == NULL)
     {
-        RENDER.VerticalLine(m_iRenderY, m_iRenderY + m_height,
+        target.VerticalLine(m_iRenderY, m_iRenderY + m_height,
                             m_iRenderX + m_width, 0, depth, fAlpha);
     }
 
@@ -213,11 +218,11 @@ void Blok::DrawBlok()
                 myColor = RGB(newR, newG, newB);
             }
 
-            RENDER.VerticalLine(baseY - height, baseY, baseX, myColor, depth);
+            target.VerticalLine(baseY - height, baseY, baseX, myColor, depth);
 
             if (i != start && i != end)
             {
-                RENDER.VerticalLine(
+                target.VerticalLine(
                     baseY - 2 * (baseY - (m_iRenderY - m_width / 4)) - height,
                     baseY - height, baseX, brighter, depth);
             }
@@ -233,15 +238,15 @@ void Blok::DrawBlok()
 
             if (i != start && i != end)
             {
-                RENDER.SetPixel(baseX, baseY - height, AACol, depth, fAlpha);
+                target.SetPixel(baseX, baseY - height, AACol, depth, fAlpha);
 
-                RENDER.SetPixel(
+                target.SetPixel(
                     baseX,
                     baseY - 2 * (baseY - (m_iRenderY - m_width / 4)) - height,
                     RGB(newR * (1.0f - AA), newG * (1.0f - AA),
                         newB * (1.0f - AA)),
                     depth, fAlpha);
-                RENDER.SetPixel(baseX,
+                target.SetPixel(baseX,
                                 baseY -
                                     2 * (baseY - (m_iRenderY - m_width / 4)) -
                                     height - 1,
@@ -253,7 +258,7 @@ void Blok::DrawBlok()
             AACol = RGB(newR, newG, newB);
             if (i != start && i != end)
             {
-                RENDER.SetPixel(baseX, baseY, AACol, depth, fAlpha);
+                target.SetPixel(baseX, baseY, AACol, depth, fAlpha);
             }
         }
     }
@@ -625,15 +630,12 @@ void Blok::SetMarks(int mark)
     }
 }
 
-int Blok::ComputeDepth()
+int Blok::ComputeDepth(const Renderer &target) const
 {
-    if (HasLeft())
-    {
-        return m_poLeft->ComputeDepth();
-    }
-    // The leftmost brick gives the whole row a consistent overlap depth.
-    return ((RENDER.GetHeight() - m_iRenderY) * RENDER.GetWidth() +
-            RENDER.GetWidth() - m_iRenderX);
+    // The artwork projects up and left. At the same height the left blok's
+    // front face covers its neighbour's shaded side, in either save order.
+    return ((target.GetHeight() - m_iRenderY) * target.GetWidth() +
+            target.GetWidth() - m_iRenderX);
 }
 
 void Blok::SetColorForMenu(int menu)
@@ -913,6 +915,7 @@ void Blok::Mate()
     ClearMates();
     SetMarks(0);
 
+    GAMESTATE.RecordJoin(*this);
     GAMESTATE.PlayAttach();
 }
 

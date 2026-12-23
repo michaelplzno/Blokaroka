@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{title}}</title>
+  <meta name="description" content="{{description}}">
+  <meta name="robots" content="{{robots}}">
+  <meta name="author" content="Silverware Games, Inc.">
+  <meta name="theme-color" content="#192b44">
+  <link rel="canonical" href="{{canonical}}">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" href="/brand/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" sizes="180x180" href="/brand/icon-180.png">
+  <link rel="manifest" href="/brand/site.webmanifest">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Blokaroka">
+  <meta property="og:title" content="{{title}}">
+  <meta property="og:description" content="{{description}}">
+  <meta property="og:url" content="{{canonical}}">
+  <meta property="og:image" content="{{image}}">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="{{alt}}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{title}}">
+  <meta name="twitter:description" content="{{description}}">
+  <meta name="twitter:image" content="{{image}}">
+  <meta name="twitter:image:alt" content="{{alt}}">
+  <script type="application/ld+json">
+    {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Blokaroka",
+     "applicationCategory":"GameApplication","operatingSystem":"Windows","isAccessibleForFree":true,
+     "author":{"@type":"Organization","name":"Silverware Games, Inc."},
+     "offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},
+     "downloadUrl":"https://apps.microsoft.com/detail/9n1chd6cdjdc",
+     "license":"https://github.com/michaelplzno/Blokaroka/blob/master/LICENSE"}
+  </script>
+  <link rel="stylesheet" href="/train.css">
+  <script type="module" src="/train.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/brand/icon.svg" width="42" height="42" alt="">Blokaroka</a>
+    <a href="#build">Ship a build</a>
+    <a href="#tickets">My tickets</a>
+    <a class="store" href="{{storeUrl}}">Get it on Microsoft Store ↗</a>
+  </header>
+  <main>
+    <section aria-labelledby="title">
+      <div class="intro">
+        <div class="eyebrow">Community train &nbsp; / &nbsp; <span id="edition">{{edition}}</span></div>
+        <h1 id="title">Taskbar Express</h1>
+        <p>One long train of tiny things built on Windows desktops.</p>
+        <p class="trust"><strong>Free &amp; open source</strong> · <a href="https://github.com/michaelplzno/Blokaroka">Explore the code</a> · <a href="https://github.com/michaelplzno/Blokaroka/issues">Report a bug</a></p>
+      </div>
+      <div class="scene">
+        <svg id="rail" viewBox="-480 0 960 250" role="img" aria-label="Community builds on flatcars"></svg>
+      </div>
+      <nav aria-label="Browse the train">
+        <button id="older" aria-label="Previous car" disabled>←</button>
+        <strong id="status" role="status">Loading train…</strong>
+        <button id="newer" aria-label="Next car" disabled>→</button>
+        <button id="latest">Newest car</button>
+        <button id="share" disabled>Copy link</button>
+      </nav>
+      <details id="report">
+        <summary>Report a car</summary>
+        <form>
+          <label>Car number <input id="carNumber" type="number" min="1" required></label>
+          <label>Reason
+            <select id="reason" required>
+              <option value="">Choose a reason</option>
+              <option value="inappropriate">Inappropriate content</option>
+              <option value="harassment">Harassment</option>
+              <option value="spam">Spam</option>
+              <option value="other">Other concern</option>
+            </select>
+          </label>
+          <button>Send report</button>
+          <span role="status" id="reportResult"></span>
+        </form>
+      </details>
+      <dl>
+        <div><dt>Cars on the train</dt><dd id="cars">—</dd></div>
+        <div><dt>Bloks aboard</dt><dd id="bloks">—</dd></div>
+        <div><dt>New cars in 24h</dt><dd id="recent">—</dd></div>
+      </dl>
+    </section>
+    <section class="download">
+      <div>
+        <h2>Build right on your desktop</h2>
+        <p>Snap bloks together, turn on gravity and save your creations. Play offline without an account.</p>
+        <p>Taskbar Express is coming in 1.3.0. The current Store release is for solo play.</p>
+      </div>
+      <a class="store" href="{{storeUrl}}">Free Windows download ↗<small>Microsoft Store · Silverware Games, Inc.</small></a>
+    </section>
+    <section id="build">
+      <div>
+        <div class="eyebrow">Loading platform</div>
+        <h2>Send a creation</h2>
+        <p id="shipping">In Blokaroka 1.3.0, drag a build onto the striped flatcar. When the lamps turn green, hold <b>Shift</b> until the sign says “Release for public review” and let go. Without Shift you get a practice ride.</p>
+        <p>Or choose <b>Taskbar Express → Export train car</b> in the game and drop the JSON file here.</p>
+        <p>A car fits 16 bloks across and 12 rows high. After review, anyone can see your creation and grab a copy. Use your private ticket to withdraw it.</p>
+        <p><a href="#policy">Sharing rules &amp; privacy</a> · <a href="https://silverwaregames.com/swg/blokaroka/">Silverware Games</a></p>
+      </div>
+      <div id="platform">
+        <svg id="preview" viewBox="-160 0 320 230" role="img" aria-label="Empty flatcar"></svg>
+        <div id="dropHint">Drop a build or ticket here</div>
+        <input hidden type="file" id="file" accept=".json,.blokticket">
+        <button id="choose">Choose a file</button>
+        <button hidden id="send">Send for public review</button>
+        <button hidden id="cancel">Cancel</button>
+        <div id="notice" role="status"></div>
+      </div>
+    </section>
+    <section id="tickets">
+      <h2>My tickets</h2>
+      <p>Save a private copy of your browser tickets before clearing site data. Drop a .blokticket file on the <a href="#build">loading platform</a> to check or withdraw a delivery.</p>
+      <p>Windows saves tickets in <code>%LOCALAPPDATA%\Blokaroka\TrainTickets</code>. Ctrl-click the signal and choose a ticket to grab your build again, even offline. This keeps the original shipment on the train.</p>
+      <div id="ticketList"></div>
+    </section>
+    <section id="policy">
+      <h2>Sharing rules &amp; privacy</h2>
+      <p>Solo play works offline. Calling the train requests public cars. Sending a creation for review is optional. <a href="https://silverwaregames.com/privacy/">Silverware Games privacy policy</a> · <a href="https://silverwaregames.com/contact/">Contact us</a></p>
+      <p>Send your own all-ages builds. No hateful, sexual or harassing imagery, personal information or spam. Use Report a car to flag a problem by number.</p>
+      <p>Reviewers see the shape, colors and connections. Approved cars show those bloks, their number and publication time. No desktop images, filenames, chat or account names travel with a build. Removing a car stops future visits. People keep copies they already grabbed.</p>
+      <p>Anyone with your ticket can withdraw your car. Keep it private. Pending builds expire after 14 days. We keep approved builds until removal and discard closed submissions’ geometry. A ticket hash, build fingerprint, time and decision remain to prevent repeat deliveries. Reports stay until resolved. Up to 30 backup snapshots may still contain older data.</p>
+      <p>We use network addresses to limit traffic to six new shipments and ten reports per address in ten minutes.{{reset}}</p>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,29 @@
+[Unit]
+Description=Blokaroka staging train
+After=network.target
+
+[Service]
+User=blokaroka-stg
+Group=blokaroka-stg
+WorkingDirectory=/opt/blokaroka-staging/current
+ExecStart=/opt/blokaroka-staging/current/Train
+Environment=ASPNETCORE_ENVIRONMENT=Staging
+Environment=AllowedHosts=staging.blokaroka.com;127.0.0.1
+Environment=TrainDb=/var/lib/blokaroka-staging/train.sqlite
+Environment=OperatorSocket=/run/blokaroka-staging/dock.sock
+RuntimeDirectory=blokaroka-staging
+RuntimeDirectoryMode=0700
+StateDirectory=blokaroka-staging
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=5
+MemoryMax=384M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+RestrictAddressFamilies=AF_INET AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

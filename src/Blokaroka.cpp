@@ -1,3 +1,4 @@
+#include <filesystem>
 #include "Blokaroka.h"
 #include "GameState.h"
 #include "Physics.h"
@@ -34,11 +35,29 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
     g_dFrequency = double(li.QuadPart);
 
-    // - - - Command Line- - - - - - - //
-    if (!gHandleCommandLineArgs(pstrCmdLine))
+    // Steam sets this launch option in the dashboard. Running the same
+    // executable directly continues to use the original Windows save.
+    const bool steam = std::string(pstrCmdLine) == "--steam";
+    std::wstring savePath = gGetExistingSaveFilePath();
+    if (steam)
     {
-        CloseHandle(hHandle);
-        return 0;
+        PWSTR roaming = nullptr;
+        if (FAILED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &roaming)))
+        {
+            CloseHandle(hHandle);
+            return 1;
+        }
+        std::filesystem::path folder = std::filesystem::path(roaming) / L"Blokaroka" / L"Steam";
+        CoTaskMemFree(roaming);
+        std::error_code error;
+        std::filesystem::create_directories(folder, error);
+        if (error)
+        {
+            MessageBoxW(nullptr, L"Could not open the Steam save folder.", L"Blokaroka", MB_OK);
+            CloseHandle(hHandle);
+            return 1;
+        }
+        savePath = (folder / L"gamestate.blok").wstring();
     }
 
     if (!RENDER.InitRenderer(hInstance))
@@ -49,11 +68,18 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     PHYSICS.Init();
 
     // Try to read the gamestate from the best existing gamestate location.
-    if (!GAMESTATE.ReadGamestate(gGetExistingSaveFilePath(),
-                                 RENDER.GetLayout()))
+    if (!GAMESTATE.ReadGamestate(savePath, RENDER.GetLayout()))
     {
-        // Gamestate was not found or it could not be read correctly, generate a
-        // new randomized gamestate.
+        // Preserve a cloud file that could not be read. A new game is only
+        // appropriate when this is the first launch for this save location.
+        if (steam && GetFileAttributesW(savePath.c_str()) != INVALID_FILE_ATTRIBUTES)
+        {
+            MessageBoxW(nullptr, L"Your Steam layout could not be loaded. The saved file has been preserved.",
+                        L"Blokaroka", MB_OK);
+            RENDER.Shutdown();
+            CloseHandle(hHandle);
+            return 1;
+        }
         GAMESTATE.GenerateRandomBloks(RENDER.GetLayout());
     }
 
@@ -84,11 +110,17 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     RENDER.Shutdown();
 
     // Keep the instance lock until the next launch can read a complete save.
-    GAMESTATE.DumpGamestate(gGetExistingSaveFilePath());
+    // Only expose a complete autosave to the Steam client after exit.
+    const std::wstring pending = savePath + L".tmp";
+    const bool saved = GAMESTATE.DumpGamestate(pending) &&
+                       MoveFileExW(pending.c_str(), savePath.c_str(),
+                                   MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+    if (!saved)
+        MessageBoxW(nullptr, L"Could not save the current layout.", L"Blokaroka", MB_OK);
     ReleaseMutex(hHandle);
     CloseHandle(hHandle);
 
-    return 0;
+    return saved ? 0 : 1;
 }
 
 void gUpdateTime()
@@ -101,13 +133,6 @@ void gUpdateTime()
     g_liLastFrame = nextTime;
 
     g_fElapsedTime += g_fDeltaT; // update elapsed time
-}
-
-// -- handleCommandLineArgs --------------------------------------------- //
-/* Command Line Argument Handling (Loop and look for args that matter)    */
-bool gHandleCommandLineArgs(PSTR pstrCmdLine)
-{
-    return true;
 }
 
 // Only the artwork changes size during the pop. LayoutGroup positions the
