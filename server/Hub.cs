@@ -42,6 +42,8 @@ public static class Hub
             var text = car is null ? description
                 : $"See car #{number} on the Taskbar Express, a train of community creations built with Blokaroka on Windows.";
             var html = template.Replace("{{title}}", title)
+                .Replace("{{analytics}}", production && !missing
+                    ? """<script defer src="/analytics.js"></script>""" : "")
                 .Replace("{{storeUrl}}", StoreLink(request))
                 .Replace("{{description}}", text)
                 .Replace("{{canonical}}", car is null ? origin + "/" : $"{origin}/train/{number}")

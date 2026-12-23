@@ -7,6 +7,7 @@
   <ItemGroup>
     <ProjectReference Include="../../server/Train.csproj" />
     <None Include="../../server/wwwroot/index.html" Link="wwwroot/index.html" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../server/wwwroot/admin.html" Link="wwwroot/admin.html" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../cars/**/*.json" Link="cars/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

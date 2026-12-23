@@ -12,9 +12,33 @@ Use [Partner Center → Acquisitions](https://partner.microsoft.com/en-us/dashbo
 | `silverwaregames` | Silverware Games article downloads, plus hub downloads after following a tagged article or catalog link (`?t=swg-article`, `?t=swg-h4-v3`, etc.) |
 | `github` | The project README's Store link, plus hub downloads after following its `?t=github` link |
 
-The hub assigns the campaign when rendering the page. It uses no cookies or persistent tracking. A fresh visit without a recognized tag gets the default campaign. Public car links and canonical metadata remain untagged.
+The hub assigns the Store campaign when rendering the page, independently of analytics or cookies. A fresh visit without a recognized tag gets the default campaign. Public car links and canonical metadata remain untagged.
 
 These are shared [Microsoft Store campaign IDs](https://learn.microsoft.com/en-us/windows/apps/publish/create-a-custom-app-promotion-campaign). They identify the link used, so a copied link carries its original tag. They do not identify players. Keep the values stable across releases and never include private tickets, user IDs or other personal data. Staging, admin pages and developer docs use ordinary untagged links.
+
+## Public site analytics
+
+The production homepage and visible car pages use the studio Google tag
+`G-WL5FFNYJP5` and the [SWG stats service](https://silverwaregames.com/stats/).
+SWG events use site `blokaroka.com` and game `blokaroka`. A landing sends
+`page_view` to both services. SWG also counts `page_view_15s` after 15 visible
+seconds. The two Store buttons send `outbound_click` to SWG and `store_click`
+to Google, with placement `header` or `download`. Use Partner Center for installs.
+Moving between cars without reloading keeps the original landing and campaign.
+
+SWG receives random browser and tab IDs, the referring origin, public path
+and recognized GitHub or SWG tag. Google runs in a separate frame with
+analytics and ad storage disabled. Keep the two tag files on www, away from
+the hub's ticket storage. Global Privacy Control, Do Not Track and unrecognized
+query parameters or fragments skip both services. Review, staging, missing
+cars and desktop train API calls have no analytics script.
+
+Run `node --test tests/analytics_test.cjs` with Playwright and Chromium
+available. Set `TEST_BROWSER=chrome` to use installed Chrome. The test
+intercepts all requests. Before deployment check `http://127.0.0.1:3100/health`
+on the host. The production Nginx configuration forwards only same-origin
+JSON POSTs on `/swg-stats/v1/events`. Use `environment: "qa"` for a live
+route check and verify the collector reports one ignored non-production event.
 
 ## Review
 
@@ -58,7 +82,7 @@ The service runs as `blokaroka-prod`, listens on loopback port 5275 and uses `/r
 
 The first install provisions just the HTTP challenge and redirect. With a certificate for both names in place, combine the release's generated `ops/http.conf` and `ops/https.conf` in `/etc/nginx/sites-available/blokaroka.com`. Back up the old file first. Run `nginx -t` before reloading. Subsequent installs leave Nginx intact, so compare both files for route changes.
 
-GoDaddy points the apex A record to the Silverware server with a 30-minute TTL. The www CNAME targets the apex. HTTPS redirects www to the same path on the apex. Certbot renews via HTTP with webroot `/var/www/blokaroka`. Verify with `sudo certbot renew --cert-name blokaroka.com --dry-run`. Keep staging, mail and nameserver records separate.
+GoDaddy points the apex A record to the Silverware server with a 30-minute TTL. The www CNAME targets the apex. HTTPS redirects www to the same path on the apex except for `/google-tag.html` and `/google-tag.js`. Certbot renews via HTTP with webroot `/var/www/blokaroka`. Verify with `sudo certbot renew --cert-name blokaroka.com --dry-run`. Keep staging, mail and nameserver records separate.
 
 Check the homepage, /train/2, /share/2.png, /api/stats and /robots.txt. Verify the www redirect preserves the path, the logged-out queue rejects access and /local/review-code is unreachable from the web. Run the Windows train visit test with `--live` and no train override. Avoid public test submissions.
 

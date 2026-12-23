@@ -27,7 +27,11 @@ foreach ($file in 'blokaroka-staging.service','blokaroka-staging-backup.service'
         $text = $text.Replace('[Service]',"[Service]`nEnvironment=TRAIN_SERVICE=blokaroka")
     }
     if ($file -eq 'https.conf') {
-        $text = $text -replace '(?m)^    add_header X-Robots-Tag .*$', ''
+        # Keep the collector and the isolated Google frame off staging.
+        $analytics = (Get-Content "$PSScriptRoot/analytics.conf" -Raw).ReplaceLineEndings("`n")
+        $text = $text.Replace('    add_header X-Robots-Tag "noindex, nofollow" always;', $analytics)
+        if (!$text.Contains('location = /swg-stats/v1/events')) { throw 'Missing analytics routes.' }
+        $text = $text.Replace("default-src 'self';", "default-src 'self'; frame-src https://www.blokaroka.com/google-tag.html;")
         $text += @'
 
 server {
@@ -37,7 +41,20 @@ server {
     ssl_certificate /etc/letsencrypt/live/blokaroka.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/blokaroka.com/privkey.pem;
     include /etc/letsencrypt/options-ssl-nginx.conf;
-    return 301 https://blokaroka.com$request_uri;
+    # The hub's localStorage contains withdrawal tickets. Keep third-party
+    # JavaScript on a separate origin with no access to that storage.
+    location ~ ^/google-tag\.(html|js)$ {
+        limit_except GET { deny all; }
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header Content-Security-Policy "sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'self' https://www.googletagmanager.com; connect-src https://www.google.com/g/collect https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; img-src https://*.google-analytics.com https://www.googletagmanager.com; frame-ancestors https://blokaroka.com; base-uri 'none'" always;
+        proxy_pass http://127.0.0.1:5275;
+        proxy_pass_request_headers off;
+        # Kestrel accepts only the apex host on its internal listener.
+        proxy_set_header Host blokaroka.com;
+    }
+    location / { return 301 https://blokaroka.com$request_uri; }
 }
 '@
     }

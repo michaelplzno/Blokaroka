@@ -127,6 +127,9 @@ try
     var pageUrl = $"/train/{number}";
     var imageUrl = $"/share/{number}.png";
     var html = await client.GetStringAsync(pageUrl);
+    const string analytics = "src=\"/analytics.js\"";
+    Check(home.Split(analytics).Length == 2 && html.Split(analytics).Length == 2, "Public analytics");
+    Check(!(await client.GetStringAsync("/admin")).Contains(analytics), "Review station analytics");
     // Both Store buttons should keep the same source across shared car pages.
     const string storeButton = "href=\"https://apps.microsoft.com/detail/9n1chd6cdjdc?cid=blokaroka\"";
     Check(home.Split(storeButton).Length == 3 && html.Split(storeButton).Length == 3, "Store campaign links");
@@ -148,6 +151,7 @@ try
     Check(png.Length > 24 && png[0] == 137 && Encoding.ASCII.GetString(png, 1, 3) == "PNG", "Preview PNG");
     reopened.Remove(number);
     var missing = await client.GetAsync(pageUrl);
+    Check(!(await missing.Content.ReadAsStringAsync()).Contains(analytics), "Removed car analytics");
     Check(missing.StatusCode == HttpStatusCode.NotFound
           && (await missing.Content.ReadAsStringAsync()).Contains("noindex"), "Removed page still indexed");
     Check((await client.GetAsync(imageUrl)).StatusCode == HttpStatusCode.NotFound, "Removed preview still public");
