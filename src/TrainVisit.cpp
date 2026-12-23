@@ -495,21 +495,46 @@ void Visit::Grab(HWND window, POINT client)
     auto at = layout.ScreenToVirtual(client.x, client.y);
     auto &car = feed.cars[index];
     LayoutPoint origin{at.x - pixel.x, at.y - pixel.y};
+    // Temporarily empty this car. A blocked pickup can still be put back.
+    pickupIndex = index;
+    pickupIsPractice = outbound && feed.samples;
+    pickupPieces.swap(car.pieces);
+    cargoChanged = true;
+    lastFrame = 0;
     if (GAMESTATE.GrabCargo(builds->loads[index], blok, origin, at, layout))
     {
-        // Taking a build back during its offline ride already restores it.
-        if (outbound && feed.samples)
-            GAMESTATE.ConfirmShipment();
         // Transfer capture to the persistent overlay. This drag must
         // survive even if the last car exits while the button is down.
         // Showing the ride never changes focus. After a deliberate grab
         // Windows requires a foreground window for full desktop capture.
         SetForegroundWindow(RENDER.hWnd);
         SetCapture(RENDER.hWnd);
-        car.pieces.clear();
+        if (GetCapture() != RENDER.hWnd)
+            GAMESTATE.CancelDrag();
+    }
+    else
+        ResolvePickup(false);
+}
+
+void Visit::ResolvePickup(bool placed)
+{
+    // An offline shipment still has its original until the player actually
+    // takes it. If the train has gone, return that original on cancellation.
+    if (pickupIsPractice)
+    {
+        if (placed)
+            GAMESTATE.ConfirmShipment();
+        else if (pickupPieces.empty())
+            GAMESTATE.ReturnShipment();
+    }
+    if (!placed && !pickupPieces.empty())
+    {
+        feed.cars[pickupIndex].pieces.swap(pickupPieces);
         cargoChanged = true;
         lastFrame = 0;
     }
+    pickupIsPractice = false;
+    pickupPieces.clear();
 }
 
 void Visit::Dismiss()
@@ -519,9 +544,11 @@ void Visit::Dismiss()
     // Resolve its receipt even if the player closes the game meanwhile.
     if (outbound && !download.valid())
     {
-        GAMESTATE.ReturnShipment();
+        if (!pickupIsPractice)
+            GAMESTATE.ReturnShipment();
         outbound = false;
     }
+    pickupPieces.clear();
     dock.Close();
     builds.reset();
     status = nullptr;
@@ -532,6 +559,8 @@ void Visit::Dismiss()
 
 void Visit::Shutdown()
 {
+    if (GAMESTATE.GetState() == GameState::GS_Drag_Lifting)
+        GAMESTATE.CancelDrag();
     arrivals.Stop();
     if (download.valid())
         Receive();

@@ -47,7 +47,8 @@ class Blok
     {
         BRS_SOLID,
         BRS_GLOW,
-        BRS_NO_ATTACH
+        BRS_NO_ATTACH,
+        BRS_LIFTED
     };
 
     int GetColorID();               // Return an index into the color pallate.
@@ -197,6 +198,7 @@ class Blok
     };
 
     bool PhysicsInited();
+    MonitorRect CollisionBounds() const;
     void InitPhysics(b2BodyId body);
     void ClearPhysics(std::set<b2BodyId> *pBodies);
     void SetPosFromPhysics();
@@ -216,6 +218,7 @@ class Blok
   private:
     void ResizeNeighbors(BrickSize size, int x, int y);
     b2Polygon CollisionPolygon() const;
+    float CrownHeight() const;
     void InitNeighborShapes(b2BodyId body, b2Vec2 offset);
     void RecursiveFixNeighbors(int x, int y);
     bool RecursiveIntersectsAnyBlok();

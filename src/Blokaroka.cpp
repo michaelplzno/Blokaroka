@@ -1,3 +1,5 @@
+#include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include "Blokaroka.h"
 #include "GameState.h"
@@ -30,6 +32,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
         CloseHandle(hHandle);
         return 1;
     }
+
+    // Seed once per launch. Rapid resets continue the same sequence
+    // instead of repeating a layout when two resets happen in a second.
+    CONFIG.m_uiRandomSeed = static_cast<unsigned>(std::time(nullptr));
+    std::srand(CONFIG.m_uiRandomSeed);
 
     LARGE_INTEGER li;
     QueryPerformanceFrequency(&li);

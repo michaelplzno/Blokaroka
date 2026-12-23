@@ -37,6 +37,7 @@ class Visit
     // input. Its fully transparent pixels pass through to the desktop.
     void Begin(Feed cars, const MonitorInfo &monitor, ULONGLONG now);
     void Grab(HWND window, POINT client);
+    void ResolvePickup(bool placed);
     void ClickSignal(HWND window, bool hide);
     void StartDrag(LayoutPoint grip);
     void Drop(POINT screen);
@@ -62,6 +63,9 @@ class Visit
     ULONGLONG dockFrame = 0;
     int signalFrame = -1;
     bool outbound = false;
+    size_t pickupIndex = 0;
+    std::vector<Piece> pickupPieces;
+    bool pickupIsPractice = false;
     bool dockHidden = false;
     LayoutPoint grip{};
     bool moved = false;

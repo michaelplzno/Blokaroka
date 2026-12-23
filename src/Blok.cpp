@@ -99,13 +99,15 @@ void Blok::DrawBlok() const
 void Blok::DrawBlok(Renderer &target) const
 {
     const float brightness = m_iRenderState == BRS_GLOW ? 1.5f : 1.0f;
-    const float fAlpha = m_iRenderState == BRS_NO_ATTACH ? 0.5f : 1.0f;
+    const bool lifted = m_iRenderState == BRS_LIFTED;
+    const float fAlpha = lifted ? 0.65f : (m_iRenderState == BRS_NO_ATTACH ? 0.5f : 1.0f);
     const COLORREF darker = Shade(m_wColor, 0.4f * brightness);
     const COLORREF brighter = Shade(m_wColor, 1.6f * brightness);
     const COLORREF brightest = Shade(m_wColor, 2.25f);
     const COLORREF normal = Shade(m_wColor, brightness);
 
-    const unsigned int depth = ComputeDepth(target);
+    // A train preview floats above the desktop, with normal depth within it.
+    const unsigned int depth = ComputeDepth(target) | (lifted ? 0x80000000u : 0u);
     target.Rectangle(m_iRenderX, m_iRenderY, m_iRenderX + m_width,
                      m_iRenderY + m_height, normal, depth, fAlpha);
 
@@ -1711,6 +1713,20 @@ void Blok::ResizeNeighbors(BrickSize size, int x, int y)
         m_poBottom->ResizeNeighbors(size, x, y + size.height);
 }
 
+float Blok::CrownHeight() const
+{
+    return m_size.width * 0.425f + m_size.height * 0.25f;
+}
+
+MonitorRect Blok::CollisionBounds() const
+{
+    // A conservative pixel envelope of the polygon, including the shaded
+    // side. A clear front face alone can still put two bodies inside each other.
+    const int trim = (m_size.width - 2) / 2;
+    const int top = HasTop() ? trim : static_cast<int>(std::ceil(CrownHeight()));
+    return {m_iX - trim, m_iY - top, m_iX + m_size.width, m_iY + m_size.height};
+}
+
 b2Polygon Blok::CollisionPolygon() const
 {
     // Match the front face and its slanted sides. An inset collider left
@@ -1723,11 +1739,9 @@ b2Polygon Blok::CollisionPolygon() const
     int count = 6;
     if (!HasTop())
     {
-        // Two points cover the crown of the exposed stud. Box2D takes the
-        // convex hull, so the body slides smoothly past neighbouring studs.
-        float studTop = w * 0.25f + h * 0.25f + w * 0.175f;
-        outline[count++] = {0.1f * w, studTop};
-        outline[count++] = {0.4f * w, studTop};
+        // Two points cover the crown of the exposed blok.
+        outline[count++] = {0.1f * w, CrownHeight()};
+        outline[count++] = {0.4f * w, CrownHeight()};
     }
     for (int i = 0; i < count; ++i)
         outline[i] = m_shapePos + outline[i] * PIXELS_TO_PHYSICS;

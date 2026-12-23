@@ -22,9 +22,13 @@ Blokaroka is a **free, open-source** desktop toy by Silverware Games. Build a to
 
 To flag an inappropriate creation, use **Report a car** below the [community train](https://blokaroka.com/?t=github#report). Select a reason and send the report to the reviewers.
 
-## What's new in 1.3.2
+## What's new in 1.3.3
 
-The Taskbar Express has a station bell! When a new creation joins the train, the signal waves twice and turns gold. Click it to see what rolled into the station.
+**Snap and keep dragging.** Push two builds together and keep the mouse button down. Move the whole construction or snap on another blok in the same drag.
+
+**Pick up a build over a crowded desktop.** If a tower is in the way, the creation floats under your pointer. Move it into open space to make it solid, or let go while it's translucent to put it back on the passing car.
+
+Fresh layouts vary between launches, and Reset looks for clear space for each row of bloks.
 
 ## Taskbar Express
 
@@ -46,6 +50,7 @@ Right-click the signal to hide it and pause checks. **Call the train** in the ta
 
 ## Changes in earlier releases
 
+- **1.3.2** added a station bell and a gold signal for new community creations.
 - **1.3.1** made dragging smoother on large desktops and falling bloks more consistent across frame rates. See the [rendering and physics measurements](RENDERING.md).
 - **1.2.0** improved high-DPI rendering, snapping near the taskbar, and collisions during fast drags.
 - **1.1.1** fixed falling bloks at monitor corners.

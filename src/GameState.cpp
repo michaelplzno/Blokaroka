@@ -55,6 +55,20 @@ void CreateBodyAtCurrentSize(Blok *anchor)
     b2Body_SetUserData(body, anchor);
     anchor->InitPhysics(body);
 }
+
+// Used only before adding a new body. Once it's on the desktop, Box2D
+// handles sliding, contact and snapping against the exact polygons.
+bool SpaceIsClear(MonitorRect area, const std::vector<Blok *> &desktop)
+{
+    for (const Blok *other : desktop)
+    {
+        const auto b = other->CollisionBounds();
+        if (area.left < b.right && b.left < area.right &&
+            area.top < b.bottom && b.top < area.bottom)
+            return false;
+    }
+    return true;
+}
 } // namespace
 
 void GameState::GenerateRandomBloks(const MonitorLayout &layout)
@@ -89,23 +103,32 @@ void GameState::GenerateRandomBloks(const MonitorLayout &layout)
             color = COLOR_BLUE;
         }
 
-        const int studs = 1 << (rand() % 3);
-        // The anchor is the rightmost stud. Fit the whole row in the work
+        const int length = 1 << (rand() % 3);
+        // The anchor is the rightmost blok. Fit the whole row in the work
         // area so gravity starts every brick on the playable side of the wall.
-        const int leftReach = (studs - 1) * size.width + size.width / 2;
+        const int leftReach = (length - 1) * size.width + size.width / 2;
         const int topReach = size.width / 2 + size.height / 4;
-        int x = origin.x + leftReach +
+        // Avoid starting a reset with rows embedded in one another. On a
+        // very small work area keep all 100 rows and let physics settle them.
+        int x = 0, y = 0;
+        for (int attempt = 0; attempt < 32; ++attempt)
+        {
+            x = origin.x + leftReach +
                 rand() % std::max(1, work.Width() - leftReach - size.width);
-        int y = origin.y + topReach +
+            y = origin.y + topReach +
                 rand() % std::max(1, work.Height() - topReach - size.height);
+            if (SpaceIsClear({x - leftReach, y - topReach,
+                              x + size.width, y + size.height}, m_vpoBloks))
+                break;
+        }
         Blok *anchor = new Blok(color, x, y);
         m_vpoBloks.push_back(anchor);
 
-        for (int stud = 1; stud < studs; ++stud)
+        for (int part = 1; part < length; ++part)
         {
-            Blok *newLego = new Blok(color, x, y);
-            m_vpoBloks.back()->AttachLeft(newLego);
-            m_vpoBloks.push_back(newLego);
+            Blok *next = new Blok(color, x, y);
+            m_vpoBloks.back()->AttachLeft(next);
+            m_vpoBloks.push_back(next);
         }
         anchor->ResizeConstruction(size);
     }
@@ -156,7 +179,9 @@ void GameState::Update(const MonitorLayout &layout)
     PHYSICS.Update();
     for (Blok *brick : m_vpoBloks)
         brick->SetPosFromPhysics();
-    if (m_autoSnap && m_iState != GS_Drag_Splitting)
+    if (m_iState == GS_Drag_Lifting)
+        TryPlaceLift({RENDER.m_iLastMouseX, RENDER.m_iLastMouseY}, layout);
+    else if (m_autoSnap && m_iState != GS_Drag_Splitting)
         SnapContacts(layout);
 }
 
@@ -238,9 +263,7 @@ void GameState::TryContactSnap(Blok *upper, Blok *lower,
                         (m_poMovingMate == lower && m_poStaticMate == upper);
         if (!samePair || !PendingSnapFits(layout))
             return;
-        SetState(GS_Static);
-        if (GetCapture())
-            ReleaseCapture();
+        JoinAndHold({RENDER.m_iLastMouseX, RENDER.m_iLastMouseY});
         return;
     }
     if (!upper->CanMateWithBlok(lower))
@@ -253,18 +276,16 @@ void GameState::TryContactSnap(Blok *upper, Blok *lower,
         return;
     }
 
+    if (m_poSelectedBlok)
+    {
+        JoinAndHold({RENDER.m_iLastMouseX, RENDER.m_iLastMouseY});
+        return;
+    }
+
     const float massA = b2Body_GetMass(upper->Body());
     const float massB = b2Body_GetMass(lower->Body());
     b2Vec2 momentum = massA * b2Body_GetLinearVelocity(upper->Body()) +
                       massB * b2Body_GetLinearVelocity(lower->Body());
-    bool finishDrag = m_poSelectedBlok != nullptr;
-    if (finishDrag)
-    {
-        PHYSICS.OnMouseUp();
-        m_poSelectedBlok->SetRenderState(Blok::BRS_SOLID);
-        m_poSelectedBlok = nullptr;
-        m_iState = GS_Static;
-    }
     // Keep the fixed construction's anchor. A connector hanging over a
     // mixed-DPI seam may be on a different monitor from that anchor.
     auto *anchor = static_cast<Blok *>(b2Body_GetUserData(lower->Body()));
@@ -274,12 +295,31 @@ void GameState::TryContactSnap(Blok *upper, Blok *lower,
         b2Body_SetLinearVelocity(lower->Body(),
                                  (1.0f / (massA + massB)) * momentum);
     m_poMovingMate = m_poStaticMate = nullptr;
-    if (finishDrag && GetCapture())
-        ReleaseCapture();
+}
+
+void GameState::JoinAndHold(LayoutPoint pointer)
+{
+    // Mate replaces both bodies. Keep Windows capture and transfer the
+    // grip to the joined body, even when we grabbed the lower half.
+    PHYSICS.OnMouseUp();
+    m_poSelectedBlok->MarkMateDisabled();
+    m_poMovingMate->Mate();
+    CreateBodyAtCurrentSize(m_poSelectedBlok);
+    m_poMovingMate = m_poStaticMate = nullptr;
+    m_iMateDeltaX = m_iMateDeltaY = 0;
+    m_iState = GS_Drag_Free;
+    m_poSelectedBlok->SetRenderState(Blok::BRS_GLOW);
+
+    // The push that committed the snap is spent. Only further movement
+    // should move the pair, otherwise it jumps as the new grip takes over.
+    Renderer::Pixel grip(pointer.x, pointer.y);
+    PHYSICS.Hold(m_poSelectedBlok, grip.ToPhysics());
 }
 
 void GameState::ClearBloks()
 {
+    if (m_iState == GS_Drag_Lifting)
+        CancelDrag();
     PHYSICS.OnMouseUp();
     m_poSelectedBlok = nullptr;
     m_poMovingMate = nullptr;
@@ -325,6 +365,13 @@ void GameState::SetState(int iNewState)
 
     if (iNewState == GS_Static)
     {
+        if (m_iState == GS_Drag_Lifting)
+        {
+            m_poSelectedBlok = nullptr;
+            m_lift.clear();
+            m_drawOrder.clear();
+            Train::Express.ResolvePickup(false);
+        }
         if (m_iState == GS_Drag_Mating)
         {
             PHYSICS.OnMouseUp();
@@ -348,7 +395,7 @@ void GameState::SetState(int iNewState)
             m_poSelectedBlok->SetRenderState(Blok::BRS_SOLID);
         }
         m_poSelectedBlok = NULL;
-        m_poStaticMate = NULL;
+        m_poMovingMate = m_poStaticMate = nullptr;
         m_iMateDeltaX = m_iMateDeltaY = 0;
     }
     else if (iNewState == GS_Drag_Free)
@@ -357,8 +404,9 @@ void GameState::SetState(int iNewState)
         {
             m_poStaticMate->SetStatic(false);
             m_poStaticMate->MarkMateDisabled();
-            m_poStaticMate = NULL;
         }
+        m_poMovingMate = m_poStaticMate = nullptr;
+        m_iMateDeltaX = m_iMateDeltaY = 0;
     }
     else if (iNewState == GS_Drag_Mating)
     {
@@ -424,8 +472,8 @@ void GameState::ReturnShipment()
     }
 }
 
-// The car and the desktop share the same Blok objects. Only transfer
-// ownership and create a physics body when a player actually takes them.
+// Lift the actual bloks off the car. If a desktop build sits behind them,
+// keep them in the player's hand until the entire load has room to land.
 bool GameState::GrabCargo(std::vector<std::unique_ptr<Blok>> &load,
                           Blok *anchor, LayoutPoint origin, LayoutPoint at,
                           const MonitorLayout &layout)
@@ -433,26 +481,62 @@ bool GameState::GrabCargo(std::vector<std::unique_ptr<Blok>> &load,
     if (m_iState != GS_Static || layout.Empty() || !anchor || load.empty())
         return false;
 
-    const size_t first = m_vpoBloks.size();
-    m_vpoBloks.reserve(first + load.size());
-    for (auto &blok : load)
-        m_vpoBloks.push_back(blok.release());
-    load.clear();
-
-    const int x = origin.x + anchor->GetX(), y = origin.y + anchor->GetY();
-    anchor->SetBlokPosition(x, y);
-    anchor->SetBlokRenderPosition(x, y);
-    FitBricks(layout, m_vpoBloks.begin() + first, m_vpoBloks.end());
-    CreateBodyAtCurrentSize(anchor);
-    // Preserve even an off-center grip. A partially visible build may
-    // have been pushed inward by the work-area boundary.
-    Renderer::Pixel grip(at.x + anchor->GetX() - x, at.y + anchor->GetY() - y);
-    PHYSICS.Hold(anchor, grip.ToPhysics());
+    m_liftOffset = {origin.x + anchor->GetX() - at.x,
+                    origin.y + anchor->GetY() - at.y};
+    m_liftSize = anchor->Size();
+    m_lift.swap(load);
+    m_poSelectedBlok = anchor;
+    m_iState = GS_Drag_Lifting;
+    anchor->SetRenderState(Blok::BRS_LIFTED);
     RENDER.m_iLastMouseX = at.x;
     RENDER.m_iLastMouseY = at.y;
     RENDER.m_bRight = false;
-    SetDragging(anchor, at.x, at.y);
+    TryPlaceLift(at, layout);
     return true;
+}
+
+void GameState::TryPlaceLift(LayoutPoint at, const MonitorLayout &layout)
+{
+    if (layout.Empty())
+        return;
+
+    // Scale the original grip, without accumulating rounding errors when
+    // the player moves back and forth between different DPI settings.
+    Blok *anchor = m_poSelectedBlok;
+    const BrickSize size = layout.BrickSizeAt(at, anchor->Size());
+    if (!(anchor->Size() == size))
+        anchor->ResizeConstruction(size);
+    const int x = at.x + MulDiv(m_liftOffset.x, size.width, m_liftSize.width);
+    const int y = at.y + MulDiv(m_liftOffset.y, size.height, m_liftSize.height);
+    anchor->SetBlokPosition(x, y);
+
+    // Bring a partly visible car's cargo inside the work area as one piece.
+    m_liftBounds.clear();
+    for (const auto &blok : m_lift)
+        m_liftBounds.push_back(blok->CollisionBounds());
+    const auto shift = layout.FitConstruction(m_liftBounds);
+    if (shift.x || shift.y)
+        anchor->SetBlokPosition(x + shift.x, y + shift.y);
+    anchor->SetBlokRenderPosition(x + shift.x, y + shift.y);
+
+    // Test each blok separately so archways and gaps remain usable.
+    for (const auto &b : m_liftBounds)
+    {
+        const MonitorRect area{b.left + shift.x, b.top + shift.y,
+                               b.right + shift.x, b.bottom + shift.y};
+        if (!layout.ContainsWorkArea(area) || !SpaceIsClear(area, m_vpoBloks))
+            return;
+    }
+
+    m_vpoBloks.reserve(m_vpoBloks.size() + m_lift.size());
+    for (auto &blok : m_lift)
+        m_vpoBloks.push_back(blok.release());
+    m_lift.clear();
+    CreateBodyAtCurrentSize(anchor);
+    Renderer::Pixel grip(at.x + shift.x, at.y + shift.y);
+    PHYSICS.Hold(anchor, grip.ToPhysics());
+    SetDragging(anchor, at.x, at.y);
+    Train::Express.ResolvePickup(true);
 }
 
 void GameState::SetDragging(Blok *poDragged, int x, int y)
@@ -472,6 +556,11 @@ void GameState::SetSplitDragging(Blok *poDragged, int x, int y)
 
 void GameState::MoveSelected(int x, int y, int deltaX, int deltaY)
 {
+    if (m_iState == GS_Drag_Lifting)
+    {
+        TryPlaceLift({x, y}, RENDER.GetLayout());
+        return;
+    }
     if (m_iState == GS_Drag_Mating)
     {
         const int snapDistance = m_poSelectedBlok->Size().width;
@@ -482,19 +571,15 @@ void GameState::MoveSelected(int x, int y, int deltaX, int deltaY)
 
         if ((m_iMateDeltaY < -snapDistance * .5f && m_bMateUp) ||
             (m_iMateDeltaY > snapDistance * .5f && !m_bMateUp))
-
         {
-            PHYSICS.OnMouseUp();
-
-            SetState(GS_Static);
+            if (PendingSnapFits(RENDER.GetLayout()))
+                JoinAndHold({x, y});
+            else
+                SetState(GS_Drag_Free);
         }
         else if (std::abs(m_iMateDeltaX) > 1.5f * snapDistance ||
                  std::abs(m_iMateDeltaY) > 0.6f * snapDistance)
         {
-            m_poStaticMate->SetStatic(false);
-            m_poStaticMate->MarkMateDisabled();
-            m_poSelectedBlok->MarkMateDisabled();
-
             SetState(GS_Drag_Free);
         }
     }
@@ -512,6 +597,7 @@ void GameState::MoveSelected(int x, int y, int deltaX, int deltaY)
             }
             else
             {
+                m_poMovingMate = m_poStaticMate = nullptr;
                 SetState(GS_Drag_Free);
             }
         }
@@ -925,6 +1011,8 @@ void GameState::PrepareDrawOrder()
 const std::vector<Blok *> &GameState::DrawOrder()
 {
     PrepareDrawOrder();
+    for (const auto &blok : m_lift)
+        m_drawOrder.push_back(blok.get());
     return m_drawOrder;
 }
 

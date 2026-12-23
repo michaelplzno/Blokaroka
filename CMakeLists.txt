@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Blokaroka VERSION 1.3.2 LANGUAGES CXX)
+project(Blokaroka VERSION 1.3.3 LANGUAGES CXX)
 
 # Box2D uses the static MSVC runtime. Choose the same default for the game
 # so both sides of the library boundary use the same allocator.
@@ -46,7 +46,11 @@ if(BUILD_TESTING)
     target_link_libraries(train_visit_test PRIVATE blokaroka_engine windowsapp)
     add_test(NAME train_visit COMMAND train_visit_test)
     add_test(NAME train_pickup COMMAND train_visit_test --desktop)
-    set_tests_properties(train_pickup PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
+    add_test(NAME train_practice COMMAND train_visit_test --ship-offline)
+    set_tests_properties(train_practice PROPERTIES ENVIRONMENT "BLOKAROKA_TRAIN=offline")
+    # Both private desktop tests round-trip the same temporary save file.
+    set_tests_properties(train_pickup train_practice PROPERTIES
+        RESOURCE_LOCK train_save SKIP_RETURN_CODE 77 TIMEOUT 30)
     add_executable(train_car_test tests/train_car_test.cpp)
     target_link_libraries(train_car_test PRIVATE blokaroka_engine)
     add_test(NAME train_car COMMAND train_car_test

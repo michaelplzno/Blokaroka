@@ -307,6 +307,36 @@ void CheckDesktop(const Train::Feed &feed, const std::string &mode)
           "Chassis blocked desktop input");
     POINT click = point;
     ScreenToClient(cargo, &click);
+
+    // Put a desktop blok behind the rocket. A click with nowhere to
+    // lift it must leave the desktop save and this car intact.
+    const auto at = layout.ScreenToVirtual(point.x, point.y);
+    original->SetBlokPosition(at.x, at.y);
+    original->SetBlokRenderPosition(at.x, at.y);
+    const auto crowded = Snapshot();
+    SendMessageW(cargo, WM_LBUTTONDOWN, MK_LBUTTON,
+                 MAKELPARAM(click.x, click.y));
+    Check(GAMESTATE.GetState() == GameState::GS_Drag_Lifting &&
+              GetCapture() == RENDER.hWnd && Snapshot() == crowded &&
+              GAMESTATE.DrawOrder().size() == 25,
+          "Blocked rocket did not stay in preview");
+    ride.Tick(layout, now + 20);
+    GdiFlush();
+    Check(WindowFromPoint(point) != cargo, "Preview left a second rocket");
+    POINT release = point;
+    ScreenToClient(RENDER.hWnd, &release);
+    SendMessageW(RENDER.hWnd, WM_LBUTTONUP, 0, MAKELPARAM(release.x, release.y));
+    ride.Tick(layout, now + 40);
+    GdiFlush();
+    Check(!GetCapture() && !GAMESTATE.HeldBlok() &&
+              WindowFromPoint(point) == cargo && Snapshot() == crowded &&
+              GAMESTATE.DrawOrder().size() == 1,
+          "Blocked release did not put the rocket back on its car");
+    original->SetBlokPosition(40, 60);
+    original->SetBlokRenderPosition(40, 60);
+    now += 40;
+    click = point;
+    ScreenToClient(cargo, &click);
     SendMessageW(cargo, WM_LBUTTONDOWN, MK_LBUTTON,
                  MAKELPARAM(click.x, click.y));
     Check(GAMESTATE.GetState() == GameState::GS_Drag_Free &&
@@ -382,6 +412,29 @@ void CheckDesktop(const Train::Feed &feed, const std::string &mode)
         Check(FindWindowW(L"BlokarokaDock", nullptr) == nullptr &&
                   IsWindowVisible(FindWindowW(L"BlokarokaCargo", nullptr)),
               "Loaded train did not depart");
+        if (offline)
+        {
+            // The practice train can disappear while the player is still
+            // holding a preview. Losing capture must return exactly one copy.
+            HWND practice = FindWindowW(L"BlokarokaCargo", nullptr);
+            RECT car{};
+            GetClientRect(practice, &car);
+            POINT grip{int(285 * route.scale),
+                       car.bottom - int(36 * route.scale) - route.size.height * 3};
+            POINT screen = grip;
+            ClientToScreen(practice, &screen);
+            const auto behind = layout.ScreenToVirtual(screen.x, screen.y);
+            original->SetBlokPosition(behind.x, behind.y);
+            original->SetBlokRenderPosition(behind.x, behind.y);
+            SendMessageW(practice, WM_LBUTTONDOWN, MK_LBUTTON,
+                         MAKELPARAM(grip.x, grip.y));
+            Check(GAMESTATE.GetState() == GameState::GS_Drag_Lifting,
+                  "Practice pickup ignored the desktop behind it");
+            ride.Dismiss();
+            Check(GetCapture() == RENDER.hWnd && GAMESTATE.m_vpoBloks.size() == 1,
+                  "Practice train returned a duplicate during a lift");
+            ReleaseCapture();
+        }
         ride.Dismiss();
     }
     const bool delivered = ship && !offline;

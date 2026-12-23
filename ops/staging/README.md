@@ -2,7 +2,7 @@
 
 **[Get the official free, open-source Windows release on Microsoft Store](https://apps.microsoft.com/detail/9n1chd6cdjdc)** · [Public train](https://blokaroka.com/) · [Source and issues](https://github.com/michaelplzno/Blokaroka)
 
-This page is for 1.3.2 testers and operators. The [staging train](https://staging.blokaroka.com/) uses its own queue, database, tickets and sign-in codes. Never copy a player’s local database here. For public operations use the [production runbook](../production/Launch.md).
+This page is for 1.3.3 testers and operators. The [staging train](https://staging.blokaroka.com/) uses its own queue, database, tickets and sign-in codes. Never copy a player’s local database here. For public operations use the [production runbook](../production/Launch.md).
 
 ## Windows playtest
 

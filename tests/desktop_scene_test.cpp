@@ -317,6 +317,34 @@ void CheckAutomaticSnap()
         GAMESTATE.ClearBloks();
     }
 
+    // The upper half supplies the links even when our grip is on the lower
+    // half. Both directions must transfer the grip to the replacement body.
+    for (bool holdUpper : {false, true})
+    {
+        auto *upper = new Blok(COLOR_RED, 300, 150);
+        auto *lower = new Blok(COLOR_BLUE, 300, 245);
+        GAMESTATE.m_vpoBloks = {upper, lower};
+        GAMESTATE.Update(layout);
+        auto *held = holdUpper ? upper : lower;
+        auto *incoming = holdUpper ? lower : upper;
+        RENDER.m_iLastMouseX = 305;
+        RENDER.m_iLastMouseY = held->GetY() + 5;
+        PHYSICS.Hold(held, Renderer::Pixel(305, RENDER.m_iLastMouseY).ToPhysics());
+        GAMESTATE.SetDragging(held, 305, RENDER.m_iLastMouseY);
+        b2Body_SetLinearVelocity(incoming->Body(), {0, holdUpper ? 7.f : -7.f});
+        for (int frame = 0; frame < 90 && !upper->HasBottom(); ++frame)
+            GAMESTATE.Update(layout);
+        Check(upper->GetBottom() == lower && GAMESTATE.HeldBlok() == held &&
+                  GAMESTATE.GetState() == GameState::GS_Drag_Free,
+              "An impact dropped the held construction");
+        PHYSICS.OnMouseMove(Renderer::Pixel(345, RENDER.m_iLastMouseY).ToPhysics());
+        GAMESTATE.Update(layout);
+        Check(std::abs(upper->GetX() - 340) <= 1 && upper->GetX() == lower->GetX(),
+              "The grip did not transfer to the impact join");
+        GAMESTATE.CancelDrag();
+        GAMESTATE.ClearBloks();
+    }
+
     // Manual align-and-push still works with automatic snapping turned off.
     GAMESTATE.SetAutoSnap(false);
     auto *pushed = new Blok(COLOR_RED, 300, 200);
@@ -330,6 +358,22 @@ void CheckAutomaticSnap()
     GAMESTATE.MoveSelected(300, 215, 0, 14);
     Check(pushed->GetBottom() == base,
           "Pushing the aligned preview should join the pair");
+    Check(GAMESTATE.HeldBlok() == pushed &&
+              GAMESTATE.GetState() == GameState::GS_Drag_Free,
+          "Pushing the join dropped the construction before mouse-up");
+    PHYSICS.OnMouseMove(Renderer::Pixel(370, 215).ToPhysics());
+    GAMESTATE.Update(layout);
+    Check(std::abs(base->GetX() - 370) <= 1 && pushed->GetX() == base->GetX(),
+          "The joined pair did not follow the rest of the drag");
+    auto *third = new Blok(COLOR_GREEN, base->GetX(), base->GetY() + 30);
+    GAMESTATE.m_vpoBloks.push_back(third);
+    GAMESTATE.Update(layout);
+    GAMESTATE.MoveSelected(370, 216, 0, 1);
+    GAMESTATE.MoveSelected(370, 230, 0, 14);
+    Check(base->GetBottom() == third && GAMESTATE.HeldBlok() == pushed &&
+              B2_ID_EQUALS(pushed->Body(), third->Body()),
+          "A second connection needed a new mouse-down");
+    GAMESTATE.CancelDrag();
     GAMESTATE.ClearBloks();
     GAMESTATE.SetAutoSnap(true);
 
@@ -447,6 +491,36 @@ void CheckStartingBricks()
     }
     Check(allFit, "A new brick started outside the primary work area");
     GAMESTATE.ClearBloks();
+
+    // Reset repeatedly, including while a construction is still in hand.
+    // Exercise the same group layout used during the startup pop.
+    layout.SetMonitors({Display({0, 0, 1920, 1080}, true)});
+    PHYSICS.RebuildWalls(layout);
+    for (int cycle = 0; cycle < 12; ++cycle)
+    {
+        GAMESTATE.GenerateRandomBloks(layout);
+        for (int width : {1, 20, BrickSize::baseWidth})
+        {
+            for (Blok *blok : GAMESTATE.m_vpoBloks)
+                blok->SetPopWidth(width);
+            Check(GAMESTATE.DrawOrder().size() == GAMESTATE.m_vpoBloks.size(),
+                  "Reset lost part of a row during the pop");
+        }
+        GAMESTATE.Update(layout);
+        int rows = 0;
+        for (const Blok *blok : GAMESTATE.m_vpoBloks)
+            if (blok->IsBodyAnchor())
+                ++rows;
+        Check(rows == 100, "Reset did not create 100 independent rows");
+        auto *first = GAMESTATE.m_vpoBloks.front();
+        PHYSICS.Hold(first, first->GetPhysicsPos());
+        GAMESTATE.SetDragging(first, first->GetX(), first->GetY());
+        GAMESTATE.ClearBloks();
+        Check(!GAMESTATE.HeldBlok() && GAMESTATE.DrawOrder().empty() &&
+                  GAMESTATE.GetState() == GameState::GS_Static,
+              "Reset left a stale drag or render pointer");
+    }
+    PHYSICS.RebuildWalls({});
 }
 
 void CheckPinnedPile()
@@ -479,6 +553,69 @@ void CheckPinnedPile()
               !facesOverlap(middle, stop),
           "Releasing a jam left brick faces overlapped");
     GAMESTATE.ClearBloks();
+}
+
+void CheckCrowdedPickup()
+{
+    MonitorLayout layout;
+    layout.SetMonitors({Display({0, 0, 800, 600}, true)});
+    PHYSICS.ChangeGravity(0);
+    PHYSICS.RebuildWalls(layout);
+    auto *tower = new Blok(COLOR_BLUE, 315, 400);
+    GAMESTATE.m_vpoBloks = {tower};
+    GAMESTATE.Update(layout);
+
+    // Only the far end of the load is blocked. It must stay out of the
+    // solver and the desktop save until the entire row has room.
+    std::vector<std::unique_ptr<Blok>> cargo;
+    cargo.push_back(std::make_unique<Blok>(COLOR_RED, 0, 0));
+    cargo.push_back(std::make_unique<Blok>(COLOR_RED, 15, 0));
+    auto *held = cargo.front().get();
+    held->AttachRight(cargo.back().get(), false);
+    Check(GAMESTATE.GrabCargo(cargo, held, {300, 400}, {305, 407}, layout),
+          "Could not lift a row from a crowded train");
+    Check(!held->PhysicsInited() && GAMESTATE.m_vpoBloks.size() == 1,
+          "Cargo was created inside the tower");
+    GAMESTATE.MoveSelected(305, 307, 0, -100);
+    RENDER.m_iLastMouseY = 307;
+    GAMESTATE.Update(layout);
+    Check(held->PhysicsInited() && GAMESTATE.HeldBlok() == held &&
+              GAMESTATE.m_vpoBloks.size() == 3 &&
+              std::abs(held->GetY() - 300) <= 1 &&
+              std::abs(held->GetX() - 300) <= 1,
+          "A clear pickup lost its grip or its connected bloks");
+    Check(tower->GetX() == 315 && tower->GetY() == 400,
+          "Lifting a train build moved the tower behind it");
+    GAMESTATE.CancelDrag();
+
+    // Carry a second preview to a 200% screen. Its far end now reaches
+    // farther than it would at the departure scale.
+    auto high = Display({800, 0, 1800, 800}, false);
+    high.dpiX = high.dpiY = 192;
+    layout.SetMonitors({Display({0, 0, 800, 600}, true), high});
+    PHYSICS.RebuildWalls(layout);
+    GAMESTATE.m_vpoBloks.push_back(new Blok(COLOR_BLUE, 1050, 400));
+    GAMESTATE.Update(layout);
+    cargo.push_back(std::make_unique<Blok>(COLOR_RED, 0, 0));
+    cargo.push_back(std::make_unique<Blok>(COLOR_RED, 15, 0));
+    held = cargo.front().get();
+    held->AttachRight(cargo.back().get(), false);
+    Check(GAMESTATE.GrabCargo(cargo, held, {300, 400}, {305, 407}, layout),
+          "Could not grab the second row");
+    RENDER.m_iLastMouseX = 1010;
+    RENDER.m_iLastMouseY = 414;
+    GAMESTATE.Update(layout);
+    Check(!held->PhysicsInited() && held->Size().width == 30 &&
+              held->GetRenderX() == 1000 && held->GetRight()->GetRenderX() == 1030,
+          "Preview ignored the scaled grip or the obstacle on the next monitor");
+    RENDER.m_iLastMouseY = 314;
+    GAMESTATE.Update(layout);
+    Check(held->PhysicsInited() && held->GetY() == 300 &&
+              held->GetRight()->GetX() == 1030,
+          "Crossing onto a clear monitor changed the pickup grip");
+    GAMESTATE.CancelDrag();
+    GAMESTATE.ClearBloks();
+    PHYSICS.RebuildWalls({});
 }
 
 void CheckBlockedSnap()
@@ -724,6 +861,7 @@ int main()
     CheckGravitySnapAtStep();
     CheckStartingBricks();
     CheckPinnedPile();
+    CheckCrowdedPickup();
     CheckBlockedSnap();
     CheckFallAccuracy();
     CheckZeroGravityDrift();

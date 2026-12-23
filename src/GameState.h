@@ -52,6 +52,7 @@ class GameState
     enum
     {
         GS_Static,        // No drag is active. Physics can still move bricks.
+        GS_Drag_Lifting,  // Cargo follows the cursor until it clears the desktop.
         GS_Drag_Free,     // A construction follows the mouse.
         GS_Drag_Mating,   // A pair is aligned and ready to join.
         GS_Drag_Splitting // The newly separated piece can be pulled away.
@@ -138,6 +139,8 @@ class GameState
     void PrepareDrawOrder();
     void SnapContacts(const MonitorLayout &layout);
     void TryContactSnap(Blok *upper, Blok *lower, const MonitorLayout &layout);
+    void JoinAndHold(LayoutPoint pointer);
+    void TryPlaceLift(LayoutPoint pointer, const MonitorLayout &layout);
     unsigned m_milestones = 0;
     bool m_autoSnap = true;
     std::vector<b2ContactData> m_contacts;
@@ -157,6 +160,12 @@ class GameState
     // Keep ownership until the dock confirms the delivery. These bloks
     // are off the desktop, outside physics and out of the desktop save.
     std::vector<std::unique_ptr<Blok>> m_shipment;
+
+    // A preview belongs to neither the simulation nor the desktop save.
+    std::vector<std::unique_ptr<Blok>> m_lift;
+    std::vector<MonitorRect> m_liftBounds;
+    LayoutPoint m_liftOffset{};
+    BrickSize m_liftSize{};
 
     bool m_bMateUp = false; // True if the mate is above the current blok.
 
