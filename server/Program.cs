@@ -5,7 +5,8 @@ using System.Net.Sockets;
 var builder = WebApplication.CreateBuilder(args);
 var local = builder.Environment.IsDevelopment();
 var staging = builder.Environment.IsStaging();
-if (staging)
+var production = builder.Environment.IsProduction();
+if (staging || production)
     builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 var path = builder.Configuration["TrainDb"] ??
     (local ? "train.local.sqlite" : throw new InvalidOperationException("Set TrainDb to a persistent SQLite file."));
@@ -16,14 +17,14 @@ if (builder.Configuration["Review"] is string action)
     return;
 }
 
-// Staging uses two separate listeners. Only the private Unix socket can
-// receive a shipment from an operator's SSH tunnel. Nginx uses TCP.
-var dock = staging ? builder.Configuration["OperatorSocket"] : null;
+// Only a configured deployment exposes review and submission routes.
+// The Unix socket issues reviewer codes. Nginx only reaches loopback.
+var dock = staging || production ? builder.Configuration["OperatorSocket"] : null;
 if (!string.IsNullOrEmpty(dock))
 {
     builder.WebHost.ConfigureKestrel(options =>
     {
-        options.Listen(System.Net.IPAddress.Loopback, 5274);
+        options.Listen(System.Net.IPAddress.Loopback, production ? 5275 : 5274);
         options.ListenUnixSocket(dock);
     });
 }
@@ -47,24 +48,23 @@ app.Use(async (context, next) =>
     context.Response.Headers.CacheControl = "no-store";
     await next();
 });
-app.UseDefaultFiles();
-app.UseStaticFiles();
-app.MapGet("/train/{number:long}", (long number, IWebHostEnvironment env) =>
+app.Use(async (context, next) =>
 {
-    // Let the hub explain missing cars and keep browsing usable, while
-    // also returning a real 404 to crawlers and shared-link clients.
-    bool exists = number > 0 && store.Browse(null, null, number, 1).Count != 0;
-    return Results.Content(File.ReadAllText(Path.Combine(env.WebRootPath, "index.html")),
-        "text/html", statusCode: exists ? 200 : 404);
+    if (context.Request.Path.Equals("/index.html"))
+        context.Response.Redirect("/", true);
+    else
+        await next();
 });
+app.UseStaticFiles();
+Hub.Map(app, store);
 TrainApi.Map(app, store);
-if (local || staging)
+if (local || staging || !string.IsNullOrEmpty(dock))
     ShippingApi.Map(app, store);
-if (staging && !string.IsNullOrEmpty(dock))
-    AdminApi.Map(app, store, new ReviewSessions());
+if (!string.IsNullOrEmpty(dock))
+    AdminApi.Map(app, store, new ReviewSessions(), production ? Hub.Public : Hub.Staging);
 if (local)
     TrainApi.MapLocalDock(app, store);
-else if (!string.IsNullOrEmpty(dock))
+else if (staging && !string.IsNullOrEmpty(dock))
     TrainApi.MapLocalDock(app, store, requireSocket: true);
 app.Run();
 

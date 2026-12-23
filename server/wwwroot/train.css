@@ -66,3 +66,15 @@ main section button { color: white; }
   #latest { grid-column: span 2; margin-left: 0; }
 }
 code { overflow-wrap: anywhere; }
+.store { display: inline-block; background: #192b44; color: #fff; border-radius: 12px; font-weight: 700; padding: 12px 18px; text-decoration: none; }
+.store:hover { background: #304662; }
+.store small { display: block; color: #ffda64; font-weight: 600; }
+.trust { margin-top: 14px; font-size: .94rem; }
+.trust strong { color: #135e49; text-transform: uppercase; letter-spacing: .05em; }
+.download { background: #ffedc6; display: flex; gap: 24px; align-items: center; justify-content: space-between; margin: 30px auto; padding: 24px 32px; border-radius: 18px; }
+.download .store { flex-shrink: 0; }
+@media (max-width: 800px) {
+  header { flex-wrap: wrap; gap: 12px; }
+  .download { flex-direction: column; align-items: start; padding: 20px; }
+  .store { padding: 10px 12px; }
+}

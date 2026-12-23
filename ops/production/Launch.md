@@ -1,0 +1,34 @@
+# Public train operations
+
+[Blokaroka](https://blokaroka.com/) serves the public train. The official Windows build is on the [Microsoft Store](https://apps.microsoft.com/detail/9n1chd6cdjdc). Keep tests and sample shipments on [staging](../staging/README.md).
+
+## Review
+
+Run [Review.cmd](Review.cmd) on a Windows machine with authorized SSH access to the configured host. It copies a short-lived single-use code and opens [the public review station](https://blokaroka.com/admin). Paste with Ctrl+V and press Enter. Inspect pending cars, approve or decline them and review reports. Sign out when done. Restarting the service ends review sessions. Keep codes, cookies and private tickets out of logs, screenshots and issues.
+
+## Build and deploy
+
+From the repository root in PowerShell 7 with the .NET 9 SDK, choose a fresh release name.
+
+```powershell
+dotnet restore server/Train.csproj -r linux-x64
+./ops/production/Build-Server.ps1 -OutputFolder build/train-130
+```
+
+Transfer the archive and the reviewed installer over SSH to a private directory on the host. Run `sudo bash install.sh train-130.tar.gz <lowercase-sha256> train-130` there using the digest from the build. Each version gets a new directory under `/opt/blokaroka/releases`. The installer backs up existing data before switching the current symlink. A fresh database starts with three reviewed examples. Never copy staging data into production.
+
+The service runs as `blokaroka-prod`, listens on loopback port 5275 and uses `/run/blokaroka/dock.sock` for private operations. Check `systemctl status blokaroka blokaroka-backup.timer` and the backup service journal for a verified restore. The live database is `/var/lib/blokaroka/train.sqlite`. Backups in `/var/backups/blokaroka` contain private data.
+
+## HTTPS and routing
+
+The first install provisions just the HTTP challenge and redirect. With a certificate for both names in place, combine the release's generated `ops/http.conf` and `ops/https.conf` in `/etc/nginx/sites-available/blokaroka.com`. Back up the old file first. Run `nginx -t` before reloading. Subsequent installs leave Nginx intact, so compare both files for route changes.
+
+GoDaddy points the apex A record to the Silverware server with a 30-minute TTL. The www CNAME targets the apex. HTTPS redirects www to the same path on the apex. Certbot renews via HTTP with webroot `/var/www/blokaroka`. Verify with `sudo certbot renew --cert-name blokaroka.com --dry-run`. Keep staging, mail and nameserver records separate.
+
+Check the homepage, /train/2, /share/2.png, /api/stats and /robots.txt. Verify the www redirect preserves the path, the logged-out queue rejects access and /local/review-code is unreachable from the web. Run the Windows train visit test with `--live` and no train override. Avoid public test submissions.
+
+## Rollback
+
+Point `/opt/blokaroka/current` back to the previous compatible release, restore its service definitions and Nginx configuration if changed, validate Nginx, reload systemd and restart the service. Verify stats and a known car. Preserve the database and take a fresh backup before any data recovery. Restoring an older database can lose shipments.
+
+For a complete site rollback before the client ships, restore the former GoDaddy permanent forward to `https://www.silverwaregames.com/swg/16` and verify the apex and www. Cached addresses and permanent redirects may persist. Once the public client ships, preserve the API host and roll back the service in place.

@@ -1,5 +1,9 @@
 # Taskbar Express development guide
 
+**[Get the free, open-source Windows game on Microsoft Store](https://apps.microsoft.com/detail/9n1chd6cdjdc)** · [Public hub](https://blokaroka.com/) · [Report a bug](https://github.com/michaelplzno/Blokaroka/issues)
+
+This guide is for contributors testing 1.3.0. The Store is the official download. The new train features require 1.3.0.
+
 The Windows client exports one construction. The ASP.NET Core service uses SQLite to give approved creations stable car numbers. The browser draws the same pieces. All three components live in this GPLv2 repository. The desktop game works offline.
 
 ## Try the train
@@ -13,7 +17,14 @@ With the .NET 9 SDK, run these commands in PowerShell from the repository root.
 Open [the preview](http://127.0.0.1:5274/) or [the duck on car 2](http://127.0.0.1:5274/train/2).
 The first run seeds a rocket, duck and overhang from [the shared fixtures](../tests/cars) in `build/train/demo.sqlite`. The numbers and counts on this site belong to this database. Links work on this PC while the service is running.
 
-Drag a connected build onto the striped flatcar and release when the lamps turn green. The build leaves the desktop. Click **Newest car** in the browser to find the numbered shipment. The desktop keeps the build in memory until a matching receipt arrives. Failed deliveries return it to the desktop. Without the preview it returns after one unnumbered ride.
+To target this isolated development database, run the following in a separate PowerShell window after building the Windows client.
+
+```powershell
+$env:BLOKAROKA_TRAIN='local'
+./build/windows/Release/Blokaroka.exe
+```
+
+Only in this mode, release over the striped flatcar at green lamps to add a numbered local car immediately. Choose **Newest car** on localhost. Failed deliveries return the build. Close the shell after testing. On the public train a normal drop takes a practice ride and Shift sends a creation for review.
 
 To import a saved JSON file instead, pass its path to the script in another PowerShell window.
 
@@ -21,13 +32,13 @@ To import a saved JSON file instead, pass its path to the script in another Powe
 ./server/Preview.ps1 -AddCar 'C:/path/to/train-car.json'
 ```
 
-Each import adds a copy. Development accepts direct drops over loopback. [Staging](../ops/staging/README.md) restricts direct imports to operators. Production disables imports and submissions. Outside Development set `TrainDb` to a dedicated persistent SQLite file. Keep the demo database separate.
+Each import adds a copy. Development accepts direct drops over loopback. [Staging](../ops/staging/README.md) restricts direct imports to operators. [Production](../ops/production/Launch.md) enables moderated submissions only with the operator socket configured and exposes no direct dock. Set `TrainDb` to a dedicated persistent SQLite file in each environment.
 
 ## Shared shipments
 
-Staging reviewers can use the [review station](https://staging.blokaroka.com/admin). See [sign-in and review instructions](../ops/staging/README.md#review-in-the-browser). The browser API is enabled only on staging with the private operator socket configured.
+Use the [production review station](https://blokaroka.com/admin) or [staging review station](https://staging.blokaroka.com/admin) with the corresponding launcher. Codes and private tickets belong to their issuing train. See [sign-in and review instructions](../ops/staging/README.md#review-in-the-browser).
 
-In Development and Staging, include `X-Blokaroka: 1` on every POST. The first three routes also require `X-Train-Ticket`, 32 random bytes encoded as 64 lowercase hex characters. Use a secure random generator and save the ticket with the original cargo **before** sending. Never put tickets in links, logs or Git. No account is needed. Anyone with the ticket controls that shipment. There is no account recovery.
+Include `X-Blokaroka: 1` on every public POST. The first three routes also require `X-Train-Ticket`, 32 random bytes encoded as 64 lowercase hex characters. Use a secure random generator and save the ticket with the original cargo **before** sending. Never put tickets in links, logs or Git. No account is needed. Anyone with the ticket controls that shipment. There is no account recovery.
 
 | POST | Effect |
 | --- | --- |
@@ -44,8 +55,8 @@ All HTTP responses use `no-store`. Keep cars only for the current ride or open p
 
 ## Calling the train on Windows
 
-Clicking the signal starts one background request to `127.0.0.1:5274` by default.
-The optional staging launcher reads from `https://staging.blokaroka.com`.
+Clicking the signal starts one background request to `https://blokaroka.com` by default.
+Use `BLOKAROKA_TRAIN=local` for loopback, `offline` for samples, `staging` for read-only visits or `staging-share` for a test of the private review queue.
 Nothing is fetched at startup. Grabbing a build sends no data. The desktop keeps no
 feed cache, so the next visit sees removals.
 
@@ -121,12 +132,12 @@ Only published copies enter the public table. Removing a car subtracts it from a
 ```powershell
 dotnet run --project tests/server
 node --test tests/shipping_test.mjs tests/admin_test.mjs
-ctest --test-dir build/train -C Release --output-on-failure
+ctest --test-dir build/windows -C Release --output-on-failure
 ```
 
-For an end-to-end call with the seeded server running, use
-`./build/train/Release/train_visit_test.exe --live`. With the server
-stopped, `--offline` checks the sample fallback. The desktop checks
+For an end-to-end call with the seeded development server running, use
+`./build/windows/Release/train_visit_test.exe --live` with the local override.
+With the offline override, `--offline` checks the sample fallback. The desktop checks
 use a private Windows desktop and a disposable save file.
 Run `--ship` only with a disposable development database on port 5274.
 It ships a rocket and checks that the desktop save contains only the remaining blok.

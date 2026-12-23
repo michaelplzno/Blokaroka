@@ -51,11 +51,16 @@ try
     SqliteConnection.ClearAllPools();
     var reopened = new TrainStore(dbPath);
     Check(reopened.Stats(now) == new Totals(7, 49, 6), "Removal or restart");
-    var builder = WebApplication.CreateBuilder();
+    var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+    {
+        EnvironmentName = Environments.Production,
+        WebRootPath = Path.Combine(AppContext.BaseDirectory, "wwwroot")
+    });
     builder.Logging.ClearProviders();
     builder.WebHost.UseUrls("http://127.0.0.1:0");
     await using var app = builder.Build();
     TrainApi.Map(app, reopened);
+    Hub.Map(app, reopened);
     TrainApi.MapLocalDock(app, reopened);
     ShippingApi.Map(app, reopened);
     var clock = new ReviewClock();
@@ -114,6 +119,23 @@ try
     await Page("limit=1", 1003);
     await ShippingTests.Run(client, reopened, dbPath, samples);
     await AdminTests.Run(client, reopened, sessions, clock, cargo);
+    // Crawlers receive complete previews without running the web client.
+    // The server's image cache must respect withdrawals immediately.
+    var home = await client.GetStringAsync("/");
+    Check(home.Contains("https://apps.microsoft.com/detail/9n1chd6cdjdc")
+          && home.Contains($"{Hub.Public}/brand/share.png") && !home.Contains("{{"), "Hub template");
+    var number = reopened.Publish(cargo, now);
+    var pageUrl = $"/train/{number}";
+    var imageUrl = $"/share/{number}.png";
+    var html = await client.GetStringAsync(pageUrl);
+    Check(html.Contains(Hub.Public + pageUrl) && html.Contains(Hub.Public + imageUrl), "Car preview");
+    var png = await client.GetByteArrayAsync(imageUrl);
+    Check(png.Length > 24 && png[0] == 137 && Encoding.ASCII.GetString(png, 1, 3) == "PNG", "Preview PNG");
+    reopened.Remove(number);
+    var missing = await client.GetAsync(pageUrl);
+    Check(missing.StatusCode == HttpStatusCode.NotFound
+          && (await missing.Content.ReadAsStringAsync()).Contains("noindex"), "Removed page still indexed");
+    Check((await client.GetAsync(imageUrl)).StatusCode == HttpStatusCode.NotFound, "Removed preview still public");
     await app.StopAsync();
     Console.WriteLine("Train fixtures, SQLite and HTTP checks passed.");
 }

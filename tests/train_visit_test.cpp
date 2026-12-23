@@ -137,7 +137,14 @@ void CheckDesktop(const Train::Feed &feed, const std::string &mode)
     const bool offline = mode == "--ship-offline";
     const bool share = mode == "--share";
     const bool ship = mode == "--ship" || offline || share;
-    Check(!share || Train::Sharing(), "--share requires staging-share");
+    // The release default can share. Never let this test submit to production.
+    wchar_t modeName[32]{};
+    if (share)
+        Check(GetEnvironmentVariableW(L"BLOKAROKA_TRAIN", modeName,
+                                      ARRAYSIZE(modeName)) <
+                      ARRAYSIZE(modeName) &&
+                  wcscmp(modeName, L"staging-share") == 0 && Train::Sharing(),
+              "--share requires staging-share");
     auto instance = GetModuleHandleW(nullptr);
     Check(RENDER.InitRenderer(instance), "Renderer");
     PHYSICS.Init();
@@ -437,6 +444,15 @@ int main(int argc, char **argv)
         Preview(feed, mode == "--departure");
     else
     {
+        SetEnvironmentVariableW(L"BLOKAROKA_TRAIN", nullptr);
+        Check(Train::Sharing(), "Release train unavailable");
+        for (auto modeName : {L"offline", L"local", L"staging", L"unknown"})
+        {
+            SetEnvironmentVariableW(L"BLOKAROKA_TRAIN", modeName);
+            Check(!Train::Sharing(), "Practice mode enabled public shipping");
+        }
+        SetEnvironmentVariableW(L"BLOKAROKA_TRAIN", L"staging-share");
+        Check(Train::Sharing(), "Staging sharing unavailable");
         CheckFeed();
         CheckArtwork(feed);
         CheckShipment();

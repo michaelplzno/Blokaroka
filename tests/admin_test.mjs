@@ -22,6 +22,7 @@ test('reviewer follows the preview through approval, reports, lookup and sign-ou
   for (const match of ids.matchAll(/id="([^"]+)"/g)) ui[match[1]] = new Element();
   ui.card.content = { firstElementChild: { cloneNode: () => new Element() } };
   globalThis.window = { addEventListener() {} };
+  globalThis.location = { hostname: 'blokaroka.com' };
   globalThis.document = {
     getElementById: id => ui[id],
     createElement: () => new Element(),

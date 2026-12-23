@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="ShareCard.rgb.gz" LogicalName="ShareCard" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.20" />
   </ItemGroup>
 </Project>

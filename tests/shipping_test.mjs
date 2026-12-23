@@ -17,6 +17,7 @@ class Element {
 }
 
 function platform() {
+  globalThis.location = { hostname: 'blokaroka.com' };
   const nodes = {};
   globalThis.document = {
     createElement: tag => new Element(tag),
@@ -70,7 +71,7 @@ test('preview, cancel, lost reply, retry, ticket import and withdrawal', async (
   assert.equal(calls.length, 1);
   const first = calls[0];
   assert.match(first.ticket, /^[0-9a-f]{64}$/);
-  assert.deepEqual(JSON.parse(first.saved), { ticket: first.ticket, cargo: JSON.parse(duck) });
+  assert.deepEqual(JSON.parse(first.saved), { train: 'blokaroka.com', ticket: first.ticket, cargo: JSON.parse(duck) });
   assert.equal(first.path, '/api/shipments');
   assert.deepEqual(JSON.parse(first.body), JSON.parse(duck));
 
@@ -85,6 +86,8 @@ test('preview, cancel, lost reply, retry, ticket import and withdrawal', async (
 
   const reopened = platform();
   assert.equal(reopened.ticketList.children.length, 1);
+  assert.equal(calls.length, 2);
+  await choose(reopened, first.saved.replace('blokaroka.com', 'staging.blokaroka.com'));
   assert.equal(calls.length, 2);
   await choose(reopened, first.saved);
   assert.equal(calls[2].path, '/api/shipments/status');

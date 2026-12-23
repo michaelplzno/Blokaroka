@@ -61,10 +61,10 @@ public sealed class ReviewSessions(TimeProvider? clock = null)
 public static class AdminApi
 {
     private const string Cookie = "__Host-BlokarokaReview";
-    private const string Origin = "https://staging.blokaroka.com";
     private const int PageSize = 6;
 
-    public static void Map(WebApplication app, TrainStore store, ReviewSessions sessions)
+    public static void Map(WebApplication app, TrainStore store, ReviewSessions sessions,
+        string origin = Hub.Staging)
     {
         var limits = new RequestLimits();
         app.Lifetime.ApplicationStopped.Register(limits.Dispose);
@@ -86,11 +86,11 @@ public static class AdminApi
         api.AddEndpointFilter(async (context, next) =>
         {
             var request = context.HttpContext.Request;
-            // Require a non-simple request and the exact staging origin on
+            // Require a non-simple request and the exact configured origin on
             // writes. This also rejects forms posted from sibling sites.
             if (request.Headers["X-Blokaroka-Review"] != "1" ||
                 (request.Headers.TryGetValue("Sec-Fetch-Site", out var site) && site != "same-origin") ||
-                (HttpMethods.IsPost(request.Method) && request.Headers.Origin != Origin))
+                (HttpMethods.IsPost(request.Method) && request.Headers.Origin != origin))
                 return Results.StatusCode(403);
             return await next(context);
         });

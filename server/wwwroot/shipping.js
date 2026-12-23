@@ -41,7 +41,11 @@ function validate(build) {
 function ticketFrom(data) {
   if (typeof data?.ticket !== 'string' || !/^[0-9a-f]{64}$/.test(data.ticket))
     throw new Error('Invalid ticket.');
-  return { ticket: data.ticket, cargo: validate(data.cargo) };
+  // Older tickets predate the public train. Never send a preview ticket
+  // to production or retry a public build in the staging queue.
+  if (data.train ? data.train !== location.hostname : location.hostname === 'blokaroka.com')
+    throw new Error('This ticket belongs to another train. Check the site where you shipped it.');
+  return { train: location.hostname, ticket: data.ticket, cargo: validate(data.cargo) };
 }
 
 async function post(path, ticket, cargo) {
@@ -205,7 +209,7 @@ export function setupShipping(draw, refresh) {
     const bytes = crypto.getRandomValues(new Uint8Array(32));
     const ticket = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
     try {
-      const request = save({ ticket, cargo: ready });
+      const request = save({ train: location.hostname, ticket, cargo: ready });
       stage(null);
       byId('tickets').scrollIntoView();
       request('');

@@ -5,8 +5,13 @@ from pathlib import Path
 import sqlite3
 import tempfile
 
-source = Path("/var/lib/blokaroka-staging/train.sqlite")
-folder = Path("/var/backups/blokaroka-staging")
+import os
+
+service = os.environ.get("TRAIN_SERVICE", "blokaroka-staging")
+if service not in ("blokaroka", "blokaroka-staging"):
+    raise ValueError("Unknown train service")
+source = Path("/var/lib") / service / "train.sqlite"
+folder = Path("/var/backups") / service
 folder.mkdir(mode=0o700, exist_ok=True)
 stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
 snapshot = folder / f"train-{stamp}.sqlite"

@@ -5,26 +5,28 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <title>Review station · Blokaroka</title>
+  <link rel="icon" href="/brand/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/train.css">
   <link rel="stylesheet" href="/admin.css">
   <script type="module" src="/admin.js"></script>
 </head>
 <body>
   <header>
-    <a class="brand" href="/">Blokaroka</a>
+    <a class="brand" href="/"><img src="/brand/icon.svg" width="42" height="42" alt="">Blokaroka</a>
+    <a href="https://apps.microsoft.com/detail/9n1chd6cdjdc">Microsoft Store ↗</a>
     <a href="/#policy" target="_blank" rel="noopener">Sharing rules ↗</a>
     <a href="/" target="_blank" rel="noopener">Train ↗</a>
     <button id="logout" hidden>Sign out</button>
   </header>
   <main>
-    <div class="eyebrow">Taskbar Express &nbsp; / &nbsp; Staging</div>
+    <div class="eyebrow" id="environment"></div>
     <h1>Review station</h1>
     <div id="notice" role="status" aria-live="polite">Checking sign-in…</div>
     <form id="login" hidden>
       <svg viewBox="-160 0 320 230" aria-hidden="true" id="welcome"></svg>
       <div>
         <h2>Reviewer sign-in</h2>
-        <p>Open <code>ops\staging\Review.cmd</code> on your Windows review computer. It copies a code to your clipboard. Press <b>Ctrl+V</b> here, then <b>Enter</b> within five minutes.</p>
+        <p>Open <code id="launcher"></code> on your Windows review computer. It copies a code to your clipboard. Press <b>Ctrl+V</b> here, then <b>Enter</b> within five minutes.</p>
         <label for="code">One-time code</label>
         <input id="code" required maxlength="20" minlength="20" spellcheck="false" autocomplete="one-time-code" autocapitalize="characters">
         <button class="yes">Sign in</button>

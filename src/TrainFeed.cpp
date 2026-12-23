@@ -106,24 +106,55 @@ bool ReadCargo(JsonObject const &cargo, Car &car)
 
 using Handle = std::unique_ptr<void, decltype(&WinHttpCloseHandle)>;
 
+// Normal launches use the public train. Choosing a destination alone
+// never contacts it. Only a call or a deliberate public drop does that.
+enum class Destination
+{
+    Community,
+    Staging,
+    StagingReadOnly,
+    Local,
+    Offline
+};
+
+Destination DestinationForSession()
+{
+    wchar_t mode[32]{};
+    const auto length =
+        GetEnvironmentVariableW(L"BLOKAROKA_TRAIN", mode, ARRAYSIZE(mode));
+    if (!length)
+        return Destination::Community;
+    if (length >= ARRAYSIZE(mode))
+        return Destination::Offline;
+    if (wcscmp(mode, L"staging-share") == 0)
+        return Destination::Staging;
+    if (wcscmp(mode, L"staging") == 0)
+        return Destination::StagingReadOnly;
+    if (wcscmp(mode, L"local") == 0)
+        return Destination::Local;
+    // Typos must never accidentally opt a test build into publishing.
+    return Destination::Offline;
+}
+
 // Only the deliberate public drop carries a ticket. A practice ride
 // must never fall through to either the public or the local dock.
 bool Request(const std::wstring &path, std::string &body,
              const std::string *cargo = nullptr, const std::string &ticket = {})
 {
-    wchar_t mode[32]{};
-    const auto lengthRead =
-        GetEnvironmentVariableW(L"BLOKAROKA_TRAIN", mode, ARRAYSIZE(mode));
-    if (lengthRead >= ARRAYSIZE(mode))
+    const auto destination = DestinationForSession();
+    if (destination == Destination::Offline)
         return false;
-    const bool sharing = wcscmp(mode, L"staging-share") == 0;
-    const bool https = sharing || wcscmp(mode, L"staging") == 0 ||
-                       wcscmp(mode, L"staging-operator") == 0;
+    const bool sharing = destination == Destination::Community ||
+                         destination == Destination::Staging;
+    const bool https = destination != Destination::Local;
     if (!ticket.empty() && (!sharing || path != L"/api/shipments"))
         return false;
     if (https && cargo && ticket.empty())
         return false;
-    const auto address = https ? L"staging.blokaroka.com" : L"127.0.0.1";
+    const auto address = destination == Destination::Community
+                             ? L"blokaroka.com"
+                         : https ? L"staging.blokaroka.com"
+                                 : L"127.0.0.1";
     const INTERNET_PORT port = https ? INTERNET_DEFAULT_HTTPS_PORT : 5274;
     Handle session(WinHttpOpen(L"Blokaroka/TaskbarExpress",
                                WINHTTP_ACCESS_TYPE_NO_PROXY, nullptr, nullptr,
@@ -264,10 +295,9 @@ struct Apartment
 
 bool Sharing()
 {
-    wchar_t mode[32]{};
-    return GetEnvironmentVariableW(L"BLOKAROKA_TRAIN", mode, ARRAYSIZE(mode)) <
-               ARRAYSIZE(mode) &&
-           wcscmp(mode, L"staging-share") == 0;
+    const auto destination = DestinationForSession();
+    return destination == Destination::Community ||
+           destination == Destination::Staging;
 }
 
 std::wstring TicketFolder()
@@ -305,7 +335,11 @@ static std::string WriteTicket(const std::string &cargo)
                now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute,
                now.wSecond, now.wMilliseconds);
     const auto path = folder + name;
-    const auto data = "{\"ticket\":\"" + ticket + "\",\"cargo\":" + cargo + "}";
+    const std::string host = DestinationForSession() == Destination::Community
+                                 ? "blokaroka.com"
+                                 : "staging.blokaroka.com";
+    const auto data = "{\"train\":\"" + host + "\",\"ticket\":\"" + ticket +
+                      "\",\"cargo\":" + cargo + "}";
     HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
                               CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE)

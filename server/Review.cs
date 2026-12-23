@@ -4,7 +4,7 @@ namespace TaskbarExpress;
 // Both routes use the same decisions and SQLite transactions.
 public static class Review
 {
-    private static readonly string[] Palette =
+    internal static readonly string[] Palette =
     [
         "f2f3f2","c4281b","f5cd2f","4b974a","0d69ab",
         "fee9f3","eea6c9","d67297","aa5a7f",

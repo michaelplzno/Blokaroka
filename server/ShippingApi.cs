@@ -80,12 +80,12 @@ public static class ShippingApi
 
 internal sealed class RequestLimits : IDisposable
 {
-    // Nginx overwrites X-Real-IP. Trust it only on this host's staging
+    // Nginx overwrites X-Real-IP. Trust it only on this host's loopback
     // listener. Keep addresses in bounded, temporary counters only.
     internal static string Source(WebApplication app, HttpRequest request)
     {
         var peer = request.HttpContext.Connection.RemoteIpAddress;
-        if (app.Environment.IsStaging() && peer is not null && IPAddress.IsLoopback(peer) &&
+        if (!app.Environment.IsDevelopment() && peer is not null && IPAddress.IsLoopback(peer) &&
             IPAddress.TryParse(request.Headers["X-Real-IP"], out var source))
             peer = source;
         return peer?.ToString() ?? "local";

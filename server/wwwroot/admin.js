@@ -1,6 +1,10 @@
 import { flatcar } from './flatcar.js';
 
 const byId = id => document.getElementById(id);
+const production = location.hostname === 'blokaroka.com';
+const destination = production ? 'public train' : 'staging train';
+byId('environment').textContent = 'Taskbar Express / ' + destination;
+byId('launcher').textContent = production ? 'ops/production/Review.cmd' : 'ops/staging/Review.cmd';
 const cards = byId('cards');
 const login = byId('login');
 const desk = byId('desk');
@@ -127,7 +131,7 @@ function card(item) {
     controls.append(element);
   }
   if (pending) {
-    button('Approve', 'yes', 'approve', 'Publish submission #' + number + ' on the shared staging train?');
+    button('Approve', 'yes', 'approve', 'Publish submission #' + number + ' on the ' + destination + '?');
     button('Decline', 'no', 'decline', 'Decline submission #' + number + '? The builder keeps their local ticket.');
   } else {
     if (view === 'reports') button('Dismiss reports', 'yes', 'dismiss');
@@ -146,7 +150,7 @@ async function refresh() {
   byId('reports').setAttribute('aria-pressed', reports);
   byId('guide').textContent = lookup ? 'Public car lookup' : reports
     ? 'Reported cars stay public until removed. Dismiss reports to keep a car on the train.'
-    : 'Oldest first. Approve all-ages builds to publish them on the shared staging train.';
+    : 'Oldest first. Approve all-ages builds to publish them on the ' + destination + '.';
   const page = await request(lookup ? 'cars/' + lookupNumber : 'queue?reports=' + reports + '&skip=' + skip);
   if (!page) return;
   login.hidden = true;
