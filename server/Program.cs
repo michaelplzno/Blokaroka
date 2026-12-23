@@ -1,16 +1,31 @@
 using TaskbarExpress;
+using Microsoft.AspNetCore.Connections.Features;
+using System.Net.Sockets;
 
 var builder = WebApplication.CreateBuilder(args);
 var local = builder.Environment.IsDevelopment();
+var staging = builder.Environment.IsStaging();
 var path = builder.Configuration["TrainDb"] ??
     (local ? "train.local.sqlite" : throw new InvalidOperationException("Set TrainDb to a persistent SQLite file."));
 var store = new TrainStore(path);
 
-// Command-line imports and desktop drops are local preview features.
+// Staging uses two separate listeners. Only the private Unix socket can
+// receive a shipment from an operator's SSH tunnel. Nginx uses TCP.
+var dock = staging ? builder.Configuration["OperatorSocket"] : null;
+if (!string.IsNullOrEmpty(dock))
+{
+    builder.WebHost.ConfigureKestrel(options =>
+    {
+        options.Listen(System.Net.IPAddress.Loopback, 5274);
+        options.ListenUnixSocket(dock);
+    });
+}
+
+// Staging imports are limited to the operator running the CLI.
 if (builder.Configuration["ImportCar"] is string file)
 {
-    if (!local)
-        throw new InvalidOperationException("ImportCar is for Development only.");
+    if (!local && !staging)
+        throw new InvalidOperationException("ImportCar is for Development or Staging only.");
     var car = Cargo.Parse(File.ReadAllBytes(file));
     var number = store.Publish(car, DateTimeOffset.UtcNow);
     Console.WriteLine($"Added local car #{number}");
@@ -25,20 +40,24 @@ app.MapGet("/train/{number:long}", (IWebHostEnvironment env) =>
 TrainApi.Map(app, store);
 if (local)
     TrainApi.MapLocalDock(app, store);
+else if (!string.IsNullOrEmpty(dock))
+    TrainApi.MapLocalDock(app, store, requireSocket: true);
 app.Run();
 
 public static class TrainApi
 {
-    // Never expose a public posting route. Only a native client on this
-    // machine can drop a build on the development train. Reject browser
-    // requests, including those from other origins and forwarded hosts.
-    public static void MapLocalDock(WebApplication app, TrainStore store)
+    public static void MapLocalDock(WebApplication app, TrainStore store, bool requireSocket = false)
     {
         app.MapPost("/local/dock", async (HttpRequest request) =>
         {
             var peer = request.HttpContext.Connection.RemoteIpAddress;
-            if (peer is null || !System.Net.IPAddress.IsLoopback(peer) ||
-                request.Host.Host != "127.0.0.1" || request.Headers.ContainsKey("Origin") ||
+            // Check the actual transport. No forwarded headers or client
+            // claim can turn a request from the reverse proxy into a drop.
+            var transport = request.HttpContext.Features.Get<IConnectionSocketFeature>();
+            var trusted = requireSocket
+                ? transport?.Socket.AddressFamily == AddressFamily.Unix
+                : peer is not null && System.Net.IPAddress.IsLoopback(peer);
+            if (!trusted || request.Host.Host != "127.0.0.1" || request.Headers.ContainsKey("Origin") ||
                 request.Headers.ContainsKey("Sec-Fetch-Site") ||
                 request.Headers["X-Blokaroka-Dock"] != "1")
                 return Results.StatusCode(403);

@@ -21,13 +21,13 @@ To import a saved JSON file instead, pass its path to the script in another Powe
 ./server/Preview.ps1 -AddCar 'C:/path/to/train-car.json'
 ```
 
-Each import adds a copy. Only Development enables imports and the loopback-only `POST /local/dock` route. The dock accepts up to 8 KiB of validated car JSON from the native game. It never reads a desktop save. The public API stays read-only. Outside Development set `TrainDb` to a dedicated persistent SQLite file. The service never seeds a database automatically. Keep the demo database separate from any future public train.
+Each import adds a copy. Development accepts drops over loopback. [Staging](../ops/staging/README.md) restricts test deliveries to a private Unix socket and operator imports. Production disables both. The dock accepts up to 8 KiB of validated car JSON from the native game. It never reads a desktop save. The public API stays read-only. Outside Development set `TrainDb` to a dedicated persistent SQLite file. The service never seeds a database automatically. Keep the demo database separate from any future public train.
 
 ## Calling the train on Windows
 
-Clicking the signal starts one background request to `127.0.0.1:5274`.
-Nothing is fetched at startup. The current preview never contacts the
-public domain. Grabbing a build sends no data. The desktop keeps no
+Clicking the signal starts one background request to `127.0.0.1:5274` by default.
+The optional staging launcher reads from `https://staging.blokaroka.com`.
+Nothing is fetched at startup. Grabbing a build sends no data. The desktop keeps no
 feed cache, so the next visit sees removals.
 
 The default ride reads the latest five cars. Earlier rides seek by the

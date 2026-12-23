@@ -47,6 +47,9 @@ Run `./server/Preview.ps1` with the .NET 9 SDK to browse three sample builds at
 [localhost](http://127.0.0.1:5274/). See the [train guide](server/README.md)
 to add your own exports, inspect the blok grid or run the server tests.
 
+For the shared test train, see the [staging playtest guide](ops/staging/README.md).
+The default Windows build keeps using the local preview.
+
 ## What’s new in 1.2.0
 
 - Click the Blokaroka taskbar button to open the controls. Press Escape while the menu is open to dismiss it.

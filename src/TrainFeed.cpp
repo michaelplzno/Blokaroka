@@ -100,24 +100,39 @@ bool ReadCargo(JsonObject const &cargo, Car &car)
 
 using Handle = std::unique_ptr<void, decltype(&WinHttpCloseHandle)>;
 
-// The public domain still redirects. Only contact the local preview, with
-// no proxy, redirects, credentials, cookies or user-supplied destinations.
+// Default visits stay on this PC. A staging playtest can read the HTTPS
+// feed. Only an operator with a separate SSH tunnel can send test cars.
+// Never send desktop cargo to a public HTTP endpoint.
 bool Request(const std::wstring &path, std::string &body,
              const std::string *cargo = nullptr)
 {
+    wchar_t mode[32]{};
+    const auto lengthRead = GetEnvironmentVariableW(
+        L"BLOKAROKA_TRAIN", mode, ARRAYSIZE(mode));
+    if (lengthRead >= ARRAYSIZE(mode))
+        return false;
+    const bool sender = wcscmp(mode, L"staging-operator") == 0;
+    const bool staging = sender || wcscmp(mode, L"staging") == 0;
+    const bool https = staging && !cargo;
+    if (staging && cargo && !sender)
+        return false; // An unnumbered ride returns the build after the trip.
+    const auto address = https ? L"staging.blokaroka.com" : L"127.0.0.1";
+    const INTERNET_PORT port = https ? INTERNET_DEFAULT_HTTPS_PORT
+                                     : sender ? 15275 : 5274;
     Handle session(WinHttpOpen(L"Blokaroka/TaskbarExpress",
                                WINHTTP_ACCESS_TYPE_NO_PROXY, nullptr, nullptr,
                                0),
                    WinHttpCloseHandle);
     if (!session || !WinHttpSetTimeouts(session.get(), 1000, 1000, 1500, 1500))
         return false;
-    Handle host(WinHttpConnect(session.get(), L"127.0.0.1", 5274, 0),
+    Handle host(WinHttpConnect(session.get(), address, port, 0),
                 WinHttpCloseHandle);
     if (!host)
         return false;
     Handle request(WinHttpOpenRequest(host.get(), cargo ? L"POST" : L"GET",
                                       path.c_str(), nullptr, nullptr, nullptr,
-                                      WINHTTP_FLAG_REFRESH),
+                                      WINHTTP_FLAG_REFRESH |
+                                          (https ? WINHTTP_FLAG_SECURE : 0)),
                    WinHttpCloseHandle);
     DWORD disabled = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES |
                      WINHTTP_DISABLE_AUTHENTICATION;

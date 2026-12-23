@@ -1,0 +1,37 @@
+"""Snapshot the live WAL database, then restore and check a disposable copy."""
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+import sqlite3
+import tempfile
+
+source = Path("/var/lib/blokaroka-staging/train.sqlite")
+folder = Path("/var/backups/blokaroka-staging")
+folder.mkdir(mode=0o700, exist_ok=True)
+stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+snapshot = folder / f"train-{stamp}.sqlite"
+
+
+def contents(db):
+    if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+        raise RuntimeError("SQLite integrity check failed")
+    return db.execute("SELECT number, published, cargo, studs FROM cars ORDER BY number").fetchall()
+
+
+with tempfile.TemporaryDirectory(dir=folder) as scratch:
+    candidate = Path(scratch) / "snapshot.sqlite"
+    with closing(sqlite3.connect(f"file:{source}?mode=ro", uri=True)) as live, \
+            closing(sqlite3.connect(candidate)) as backup, \
+            closing(sqlite3.connect(Path(scratch) / "restore.sqlite")) as restored:
+        live.backup(backup)
+        backup.execute("PRAGMA journal_mode=DELETE")
+        backup.backup(restored)
+        rows = contents(backup)
+        if contents(restored) != rows:
+            raise RuntimeError("Restored cars do not match the snapshot")
+    candidate.rename(snapshot)
+
+print(f"Verified restore of {len(rows)} cars from {snapshot}")
+# Keep the latest 30 verified snapshots, including pre-release backups.
+for old in sorted(folder.glob("train-*.sqlite"))[:-30]:
+    old.unlink()

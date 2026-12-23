@@ -1,0 +1,51 @@
+# Taskbar Express staging
+
+The test gallery and read API use [staging.blokaroka.com](https://staging.blokaroka.com/). This is a separate service and SQLite file. Never copy a player's local preview database here. Public submissions stay disabled. The main domain and www stay on the existing redirect.
+
+## Windows playtest
+
+From the repository root in PowerShell, with Box2D checked out, build the client once and launch a staging session.
+
+```powershell
+cmake -S . -B build/staging/windows -G "Visual Studio 17 2022" -A Win32 -DBUILD_TESTING=ON
+cmake --build build/staging/windows --config Release
+./ops/staging/Play.ps1
+```
+
+Click the railway signal. Compare the passing builds to [car 2](https://staging.blokaroka.com/train/2). Grab one, then call the train again. The shared car should still be there. The launcher sets `BLOKAROKA_TRAIN=staging` for just that process. Shipments take a temporary local ride. A regular launch still uses localhost.
+
+For an automated read check in a fresh PowerShell session, set `$env:BLOKAROKA_TRAIN='staging'` and run `build/staging/windows/Release/train_visit_test.exe --live`. The test runs on a private Windows desktop and fails if the train falls back to offline samples.
+
+## Test deliveries
+
+Treat all staging cars as publicly visible. Use reviewed fixtures only. The staging process listens on loopback TCP port 5274 for Nginx and on a private Unix socket for test deliveries. Even a loopback POST with the desktop header must be rejected on TCP. The operator can send one fixture through SSH from the repository root. Each successful submission adds a new car, so check the newest car before retrying.
+
+```powershell
+Get-Content tests/cars/evergreen.json -Raw | ssh swg 'sudo -n curl --unix-socket /run/blokaroka-staging/dock.sock -fsS -H "Content-Type: application/json" -H "X-Blokaroka-Dock: 1" --data-binary @- http://127.0.0.1/local/dock'
+```
+
+For a trusted operator with access to the socket, forward `127.0.0.1:15275` to `/run/blokaroka-staging/dock.sock` over SSH and run `./ops/staging/Play.ps1 -Operator`. The service directory is private by default. Use the SSH command above if the SSH account lacks socket access. Never expose the socket on a network interface. A matching receipt removes the shipped build from the operator's desktop.
+
+## Release
+
+The server uses a dedicated systemd account, self-contained Linux x64 builds and Nginx. Prepare a fresh output folder for each release. Copy only the public fixtures. Keep production and development databases out of the archive.
+
+```powershell
+$release = Join-Path $PWD "build/staging/release-$(Get-Date -Format yyyyMMddHHmmss)"
+dotnet publish server/Train.csproj -c Release -r linux-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -o $release
+Copy-Item ops/staging "$release/ops" -Recurse
+New-Item -ItemType Directory "$release/samples"
+Copy-Item tests/cars/*.json "$release/samples"
+tar -czf "$release.tar.gz" -C $release .
+Get-FileHash "$release.tar.gz"
+```
+
+Upload the archive and reviewed `install.sh` to a new private directory on the host. Run `sudo bash install.sh ARCHIVE LOWERCASE_SHA256 RELEASE_NAME` there. This verifies the archive, backs up the existing database, switches the current symlink and checks the service. Only the initial installation seeds rocket, duck and overhang. The HTTP site handles ACME challenges. Once the staging A record resolves to the host, run `sudo bash /opt/blokaroka-staging/current/ops/enable-https.sh`. Check Nginx configuration changes separately on later releases.
+
+Check `/api/stats`, `/train/2`, `/api/train?around=2&limit=1`, the CSS and JS over HTTPS. Verify HTTP redirects preserve paths and queries. A POST to `/local/dock` must fail. Check that counters and links survive a restart and the next release.
+
+## Recovery
+
+To roll back the application, select the previous verified directory under `/opt/blokaroka-staging/releases`, create a temporary symlink to it and atomically rename that link over `/opt/blokaroka-staging/current`. Restart only `blokaroka-staging` and check the feed. If units changed, restore the matching units and reload systemd first. To take the staging site offline, disable only its Nginx site, test with `nginx -t` and reload Nginx.
+
+The timer takes nightly snapshots under `/var/backups/blokaroka-staging`. It also runs after a release. Each backup is restored into a separate database and compared against the snapshot before retention runs. The latest 30 verified snapshots stay on this host. For database recovery, stop the staging service, preserve the current file and its WAL and SHM sidecars together, then install the chosen verified snapshot as `/var/lib/blokaroka-staging/train.sqlite` owned by `blokaroka-stg` with mode 0600. Restart and verify numbered links and totals. Plan off-host backups before production.

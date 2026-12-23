@@ -6,6 +6,10 @@ const palette = [
   '#c7fb9b', '#91d955', '#66b231', '#41831c'
 ];
 const byId = id => document.getElementById(id);
+if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+  byId('edition').textContent = 'Local preview';
+  byId('shipping').textContent = 'Drag a build onto the striped flatcar and let go when the lamps turn green. The build leaves your desktop. Choose Newest car to see the delivery on this PC.';
+}
 const rail = byId('rail');
 const older = byId('older');
 const newer = byId('newer');
