@@ -15,15 +15,24 @@ public static class Hub
     {
         var production = app.Environment.IsProduction();
         var origin = production ? Public : app.Environment.IsStaging() ? Staging : "http://127.0.0.1:5274";
-        // Count clicks from the public hub only. Never put a car number,
-        // ticket or other visitor-specific information in a campaign ID.
-        const string storeUrl = "https://apps.microsoft.com/detail/9n1chd6cdjdc";
-        var template = File.ReadAllText(Path.Combine(app.Environment.WebRootPath, "index.html"))
-            .Replace("{{storeUrl}}", production ? storeUrl + "?cid=blokaroka" : storeUrl);
+        var template = File.ReadAllText(Path.Combine(app.Environment.WebRootPath, "index.html"));
         const string description = "Play with colorful bloks on your Windows desktop. Explore the community train and get Blokaroka, a free, open-source desktop toy.";
         Car? Find(long number) => number > 0 ? store.Browse(null, null, number, 1).SingleOrDefault() : null;
 
-        IResult Page(long? number)
+        // A visitor can reach the Store directly or via the train. Recognize
+        // Silverware's catalog tags and the README without forwarding raw
+        // query strings to Microsoft or storing referral data in a cookie.
+        string StoreLink(HttpRequest request)
+        {
+            const string url = "https://apps.microsoft.com/detail/9n1chd6cdjdc";
+            if (!production) return url;
+            var tag = request.Query["t"].ToString();
+            if (tag == "github") return url + "?cid=github";
+            if (tag.StartsWith("swg-", StringComparison.Ordinal)) return url + "?cid=silverwaregames";
+            return url + "?cid=blokaroka";
+        }
+
+        IResult Page(HttpRequest request, long? number)
         {
             Car? car = number.HasValue ? Find(number.Value) : null;
             bool missing = number.HasValue && car is null;
@@ -33,6 +42,7 @@ public static class Hub
             var text = car is null ? description
                 : $"See car #{number} on the Taskbar Express, a train of community creations built with Blokaroka on Windows.";
             var html = template.Replace("{{title}}", title)
+                .Replace("{{storeUrl}}", StoreLink(request))
                 .Replace("{{description}}", text)
                 .Replace("{{canonical}}", car is null ? origin + "/" : $"{origin}/train/{number}")
                 .Replace("{{image}}", origin + (car is null ? "/brand/share.png" : $"/share/{number}.png"))
@@ -42,8 +52,8 @@ public static class Hub
                 .Replace("{{reset}}", production ? "" : " This preview train may be reset.");
             return Results.Content(html, "text/html", Encoding.UTF8, missing ? 404 : 200);
         }
-        app.MapGet("/", () => Page(null));
-        app.MapGet("/train/{number:long}", (long number) => Page(number));
+        app.MapGet("/", (HttpRequest request) => Page(request, null));
+        app.MapGet("/train/{number:long}", (HttpRequest request, long number) => Page(request, number));
         app.MapGet("/robots.txt", () => Results.Text(production
             ? $"User-agent: *\nDisallow: /admin\nDisallow: /api/\nSitemap: {Public}/sitemap.xml\n"
             : "User-agent: *\nDisallow: /\n"));

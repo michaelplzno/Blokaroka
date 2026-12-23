@@ -8,8 +8,11 @@ Use [Partner Center → Acquisitions](https://partner.microsoft.com/en-us/dashbo
 
 | Campaign ID | Where visitors click |
 | --- | --- |
-| `blokaroka` | Both Windows download buttons on the public hub and numbered car pages |
-| `silverwaregames` | The article link and download button on the Silverware Games Blokaroka page |
+| `blokaroka` | Both Windows download buttons on the public hub and numbered car pages by default |
+| `silverwaregames` | Silverware Games article downloads, plus hub downloads after following a tagged article or catalog link (`?t=swg-article`, `?t=swg-h4-v3`, etc.) |
+| `github` | The project README's Store link, plus hub downloads after following its `?t=github` link |
+
+The hub assigns the campaign when rendering the page. It uses no cookies or persistent tracking. A fresh visit without a recognized tag gets the default campaign. Public car links and canonical metadata remain untagged.
 
 These are shared [Microsoft Store campaign IDs](https://learn.microsoft.com/en-us/windows/apps/publish/create-a-custom-app-promotion-campaign). They identify the link used, so a copied link carries its original tag. They do not identify players. Keep the values stable across releases and never include private tickets, user IDs or other personal data. Staging, admin pages and developer docs use ordinary untagged links.
 

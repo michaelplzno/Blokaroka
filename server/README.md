@@ -150,4 +150,4 @@ local. Only run `--share` when testing a real staging submission of the sample
 rocket. Use `--recover PATH_TO_TICKET` in a new process and, after review,
 `--pickup-rocket N` to grab the published rocket. Withdraw the test car when done.
 
-Build the Windows tests first with the [CMake guide](../README.md#compiling-guide), using the same build directory as the CTest command. The server tests use a temporary database and a loopback HTTP server. The desktop test compares exported JSON with the same overhang fixture the server validates.
+Build the Windows tests first with the [CMake guide](../COMPILING.md#build-and-test), using the same build directory as the CTest command. The server tests use a temporary database and a loopback HTTP server. The desktop test compares exported JSON with the same overhang fixture the server validates.

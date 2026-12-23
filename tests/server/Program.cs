@@ -130,6 +130,19 @@ try
     // Both Store buttons should keep the same source across shared car pages.
     const string storeButton = "href=\"https://apps.microsoft.com/detail/9n1chd6cdjdc?cid=blokaroka\"";
     Check(home.Split(storeButton).Length == 3 && html.Split(storeButton).Length == 3, "Store campaign links");
+    foreach (var (path, campaign) in new[]
+    {
+        ("/?t=github", "github"),
+        ("/?t=swg-h4-v3", "silverwaregames"),
+        ("/?t=swg-g14-v3", "silverwaregames"),
+        (pageUrl + "?t=swg-article", "silverwaregames"),
+        ("/?t=unknown-source&cid=untrusted", "blokaroka")
+    })
+    {
+        var page = await client.GetStringAsync(path);
+        var expected = storeButton.Replace("cid=blokaroka", "cid=" + campaign);
+        Check(page.Split(expected).Length == 3 && !page.Contains("untrusted"), "Campaign for " + path);
+    }
     Check(html.Contains(Hub.Public + pageUrl) && html.Contains(Hub.Public + imageUrl), "Car preview");
     var png = await client.GetByteArrayAsync(imageUrl);
     Check(png.Length > 24 && png[0] == 137 && Encoding.ASCII.GetString(png, 1, 3) == "PNG", "Preview PNG");
