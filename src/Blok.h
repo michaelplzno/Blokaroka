@@ -9,6 +9,8 @@
 #include "Blokaroka.h"
 #include "MonitorLayout.h"
 
+class Renderer;
+
 class Blok
 {
   public:
@@ -47,7 +49,8 @@ class Blok
     void SetColorForMenu(int menu); /* Based on ColorID set this to the pallate
                                        based on the menu passed. */
 
-    void DrawBlok();
+    void DrawBlok() const;
+    void DrawBlok(Renderer &target) const;
 
     bool CursorIntersectsPoint(
         int x,
@@ -112,7 +115,7 @@ class Blok
     void SetMarks(int mark); // Recursively set the mark of all neighbors.
     void SetRenderState(int iNewState); // Recursivly set the render state.
 
-    int ComputeDepth() const; // Compute the render depth used for the z buffer.
+    int ComputeDepth(const Renderer &target) const;
 
     // ----- Basic Getter Function ----------------------------------- //
     int GetX() const

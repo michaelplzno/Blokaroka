@@ -114,6 +114,12 @@ struct BrickSize
     int width = baseWidth;
     int height = baseHeight;
 
+    static BrickSize ForDisplay(const MonitorInfo &monitor)
+    {
+        return {(baseWidth * monitor.dpiX + 48) / 96,
+                (baseHeight * monitor.dpiY + 48) / 96};
+    }
+
     bool operator==(BrickSize other) const
     {
         return width == other.width && height == other.height;

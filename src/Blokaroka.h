@@ -56,6 +56,11 @@
 #define MENU_DEBUG_DRAW_OFF 1012
 #define SUBMENU_DEBUG_DRAW 1013
 #define MENU_AUTO_SNAP 1014
+#define MENU_EXPORT_CAR 1015
+#define MENU_TRAIN 1016
+#define MENU_TRAIN_OPTIONS 1017
+#define MENU_TRAIN_DISMISS 1018
+#define MENU_TRAIN_EARLIER 1019
 
 // -- COMMAND LINE ARGUMENTS -------------------------------------------- //
 class Config

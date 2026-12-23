@@ -121,9 +121,7 @@ BrickSize MonitorLayout::BrickSizeAt(LayoutPoint point,
     const int index = MonitorIndexAtVirtual(point.x, point.y);
     if (index < 0)
         return fallback; // A construction can straddle a gap between displays.
-    const MonitorInfo &monitor = m_monitors[index];
-    return {(BrickSize::baseWidth * monitor.dpiX + 48) / 96,
-            (BrickSize::baseHeight * monitor.dpiY + 48) / 96};
+    return BrickSize::ForDisplay(m_monitors[index]);
 }
 
 MonitorRect MonitorLayout::VirtualRect(int index) const

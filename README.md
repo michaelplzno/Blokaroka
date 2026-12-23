@@ -4,6 +4,49 @@ Blokaroka puts a box of virtual bricks on your Windows desktop. Drag with the
 left mouse button to build, use the right button to split constructions, and
 press Escape to save your layout and quit.
 
+## Taskbar Express local preview
+
+**Click the red railway signal** above the taskbar. The arm lifts, the lamp
+turns green and a train brings up to five creations.
+**Left-drag a build straight off its car** to play with it. The car
+continues empty for this ride. Your copy can be moved, split, connected and
+saved like any other construction. The shared original stays available.
+
+**Send a creation** while the signal is red. Left-drag your build toward
+the striped flatcar in the lower right. Release over the arrow when the
+lamps turn green. The whole connected build leaves your desktop and rides
+away on the car. Once the local preview assigns it a number, you can call
+it back and grab it again. A red X means the build won't fit. A car holds
+up to 16 bloks across and 12 rows.
+
+If delivery fails, the build returns to your desktop. Offline, it comes
+back after one unnumbered ride. Nothing is queued or posted publicly.
+
+Right-click the signal to hide it and the loading car. Extra controls live
+under **Taskbar Express** in the taskbar menu.
+
+- **Call the train** also restores a hidden signal after the ride.
+- **Choose a car number or display** starts with a particular public car
+  or sends the ride to a different monitor.
+- **Call earlier cars** steps back through older groups. **Call the train**
+  always checks the latest group.
+- **Escape** dismisses the train or cancels a pending call. Outside a
+  visit, selection or menu, Escape still saves the layout and exits.
+
+Calls use the local preview service. With the service offline, a regular
+call brings the three bundled examples without public numbers. Numbered
+requests never substitute another build. The moving locomotive, wheels and empty
+spaces let clicks through. Only the creations can be grabbed.
+
+Choose **Taskbar Express → Export train car** and click any blok to
+save a JSON copy of its connected construction. Escape or a right-click on
+a blok cancels selection. Your original bloks stay in place. This command
+doesn't upload anything or change the existing `.blok` save format.
+
+Run `./server/Preview.ps1` with the .NET 9 SDK to browse three sample builds at
+[localhost](http://127.0.0.1:5274/). See the [train guide](server/README.md)
+to add your own exports, inspect the blok grid or run the server tests.
+
 ## What’s new in 1.2.0
 
 - Click the Blokaroka taskbar button to open the controls. Press Escape while the menu is open to dismiss it.

@@ -341,6 +341,7 @@ healthchecksdb
 
 # Ignore build directory and CMake generated files
 /build/
+/server/*.sqlite*
 CMakeFiles/
 CMakeCache.txt
 cmake_install.cmake

@@ -1,5 +1,7 @@
 #define NOMINMAX
 #include "GameState.h"
+#include "TrainVisit.h"
+#include <algorithm>
 
 GameState GAMESTATE;
 
@@ -297,6 +299,7 @@ void GameState::ClearBloks()
         delete brick;
 
     m_vpoBloks.clear();
+    m_shipment.clear();
     m_drawOrder.clear();
 }
 
@@ -373,8 +376,88 @@ int GameState::GetState()
     return m_iState;
 }
 
+bool GameState::LoadShipment()
+{
+    if (m_iState != GS_Drag_Free || !m_poSelectedBlok ||
+        !m_poSelectedBlok->PhysicsInited() || !m_shipment.empty())
+        return false;
+
+    // Every blok in this construction shares one body. Take the whole
+    // group even if its members are scattered through the desktop list.
+    Blok *held = m_poSelectedBlok;
+    const auto body = held->Body();
+    CancelDrag();
+    auto remaining = std::remove_if(m_vpoBloks.begin(), m_vpoBloks.end(),
+        [&](Blok *blok) {
+            if (!B2_ID_EQUALS(blok->Body(), body))
+                return false;
+            m_shipment.emplace_back(blok);
+            return true;
+        });
+    m_vpoBloks.erase(remaining, m_vpoBloks.end());
+    m_drawOrder.clear();
+    m_snapPairs.clear();
+
+    // Release the mouse before destroying its body. ClearPhysics walks
+    // the links, leaving them intact in case the train has to turn back.
+    std::set<b2BodyId> bodies;
+    held->ClearPhysics(&bodies);
+    for (auto id : bodies)
+        PHYSICS.DestroyBody(id);
+    return true;
+}
+
+void GameState::ReturnShipment()
+{
+    if (m_shipment.empty())
+        return;
+
+    const auto first = m_vpoBloks.size();
+    for (auto &blok : m_shipment)
+        m_vpoBloks.push_back(blok.release());
+    m_shipment.clear();
+    const auto &layout = RENDER.GetLayout();
+    if (!layout.Empty())
+    {
+        FitBricks(layout, m_vpoBloks.begin() + first, m_vpoBloks.end());
+        CreateConstructionBody(m_vpoBloks[first], layout);
+    }
+}
+
+// The car and the desktop share the same Blok objects. Only transfer
+// ownership and create a physics body when a player actually takes them.
+bool GameState::GrabCargo(std::vector<std::unique_ptr<Blok>> &load,
+                          Blok *anchor, LayoutPoint origin, LayoutPoint at,
+                          const MonitorLayout &layout)
+{
+    if (m_iState != GS_Static || layout.Empty() || !anchor || load.empty())
+        return false;
+
+    const size_t first = m_vpoBloks.size();
+    m_vpoBloks.reserve(first + load.size());
+    for (auto &blok : load)
+        m_vpoBloks.push_back(blok.release());
+    load.clear();
+
+    const int x = origin.x + anchor->GetX(), y = origin.y + anchor->GetY();
+    anchor->SetBlokPosition(x, y);
+    anchor->SetBlokRenderPosition(x, y);
+    FitBricks(layout, m_vpoBloks.begin() + first, m_vpoBloks.end());
+    CreateBodyAtCurrentSize(anchor);
+    // Preserve even an off-center grip. A partially visible build may
+    // have been pushed inward by the work-area boundary.
+    Renderer::Pixel grip(at.x + anchor->GetX() - x, at.y + anchor->GetY() - y);
+    PHYSICS.Hold(anchor, grip.ToPhysics());
+    RENDER.m_iLastMouseX = at.x;
+    RENDER.m_iLastMouseY = at.y;
+    RENDER.m_bRight = false;
+    SetDragging(anchor, at.x, at.y);
+    return true;
+}
+
 void GameState::SetDragging(Blok *poDragged, int x, int y)
 {
+    Train::Express.StartDrag({x, y});
     m_poSelectedBlok = poDragged;
     SetState(GS_Drag_Free);
     m_poSelectedBlok->SetRenderState(Blok::BRS_GLOW);

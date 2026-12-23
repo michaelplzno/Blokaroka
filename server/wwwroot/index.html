@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Taskbar Express · Blokaroka</title>
+  <link rel="stylesheet" href="/train.css">
+  <script type="module" src="/train.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><svg viewBox="0 0 44 34" aria-hidden="true">
+      <path fill="#fb7659" d="M3 10h38v21H3zM8 4h9v6H8zM27 4h9v6h-9z"/>
+      <path fill="#cc3f32" d="M3 25h38v6H3z"/><path fill="#ffab80" d="M3 10h38v4H3z"/>
+    </svg>Blokaroka</a>
+    <a href="#build">How to build</a>
+    <a href="https://github.com/michaelplzno/Blokaroka">Source ↗</a>
+  </header>
+  <main>
+    <section aria-labelledby="title">
+      <div class="intro">
+        <div class="eyebrow">Community train &nbsp; / &nbsp; Local preview</div>
+        <h1 id="title">Taskbar Express</h1>
+        <p>One long train of tiny things built on Windows desktops.</p>
+      </div>
+      <div class="scene">
+        <svg id="rail" viewBox="-480 0 960 250" role="img" aria-label="Community builds on flatcars"></svg>
+      </div>
+      <nav aria-label="Browse the train">
+        <button id="older" aria-label="Previous car" disabled>←</button>
+        <strong id="status" role="status">Loading train…</strong>
+        <button id="newer" aria-label="Next car" disabled>→</button>
+        <button id="latest">Newest car</button>
+        <button id="share" disabled>Copy link</button>
+      </nav>
+      <dl>
+        <div><dt>Cars on the train</dt><dd id="cars">—</dd></div>
+        <div><dt>Bloks aboard</dt><dd id="bloks">—</dd></div>
+        <div><dt>New cars in 24h</dt><dd id="recent">—</dd></div>
+      </dl>
+    </section>
+    <section id="build">
+      <h2>Build a car of your own</h2>
+      <p>Snap together a creation up to 16 bloks wide and 12 rows tall. Drag it onto the striped flatcar in Blokaroka. When the lamps turn green, let go! Choose <b>Newest car</b> here to see your delivery.</p>
+      <p>This preview runs locally. Your save stays on your desktop. <a href="https://github.com/michaelplzno/Blokaroka#compiling-guide">Build the Windows game</a> or <a href="https://silverwaregames.com/swg/post-16/">visit Silverware Games</a>.</p>
+    </section>
+  </main>
+</body>
+</html>

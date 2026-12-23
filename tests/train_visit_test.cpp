@@ -1,0 +1,404 @@
+#define NOMINMAX
+#include "../src/TrainCar.h"
+#include "../src/TrainVisit.h"
+#include "offscreen_scene.h"
+#include <algorithm>
+#include <cstdio>
+#include <roapi.h>
+
+volatile bool g_bIsAppAlive = true;
+float g_fDeltaT = 1.0f / 60.0f;
+float g_fElapsedTime = 0;
+
+namespace
+{
+void Check(bool ok, const char *message)
+{
+    if (!ok)
+    {
+        std::cerr << message << " (Win32 " << GetLastError() << ")\n";
+        std::exit(1);
+    }
+}
+
+void CheckFeed()
+{
+    const auto feed = Train::Decode(R"([
+        {"number":995,"cargo":{"version":1,"pieces":[[0,0,1,0,0]]}},
+        {"number":996,"cargo":{"version":1,"pieces":[[0,0,2,0,0],[1,0,1,1,0]]}},
+        {"number":997,"cargo":{"version":1,"pieces":[[0,0,1,0,0],[0,1,1,1,0]]}},
+        {"number":998,"cargo":{"version":1,"pieces":[[15,0,2,0,0]]}},
+        {"number":999,"expiresAtUnix":1,"cargo":{"version":1,"pieces":[[0,0,1,0,0]]}},
+        {"number":1000,"cargo":{"version":1,"pieces":[[0,0,1,0,0]]}}
+    ])",
+                                    995);
+    Check(feed.cars.size() == 2 && feed.cars.back().number == 1000,
+          "Invalid or expired builds reached the train");
+    Check(Train::Decode("[]", 0).cars.empty(), "Empty feed");
+    Check(Train::Decode("bad JSON", 0).cars.empty(), "Malformed JSON");
+    std::string batch = "[";
+    for (int i = 992; i <= 1000; ++i)
+    {
+        if (i != 992)
+            batch += ',';
+        batch += "{\"number\":" + std::to_string(i) +
+                 R"(,"cargo":{"version":1,"pieces":[[0,0,1,0,0]]}})";
+    }
+    batch += ']';
+    const auto page = Train::Decode(batch, 996);
+    Check(page.cars.size() == 5 && page.cars.front().number == 996 &&
+              page.cars.back().number == 1000,
+          "Numbered visit must begin with the requested car");
+    Check(Train::Decode(batch, 991).cars.empty(), "Missing target replaced");
+    Check(Train::Decode(batch, 0).cars.size() == 5, "Visit too long");
+}
+
+void CheckArtwork(const Train::Feed &feed)
+{
+    MonitorInfo monitor;
+    monitor.bounds = {-1920, 0, 0, 1080};
+    monitor.work = {-1920, 0, 0, 1030};
+    for (int dpi : {96, 120, 144, 192})
+    {
+        monitor.dpiX = monitor.dpiY = dpi;
+        const auto route = Train::Plan(monitor, feed);
+        Check(route.width == 760 * dpi / 96 && route.work.bottom == 1030,
+              "Display scale or work area lost");
+        std::vector<unsigned> pixels(route.width * route.height);
+        Check(route.seconds > 20 &&
+                  route.size == BrickSize::ForDisplay(monitor),
+              "Train speed or blok scale changed");
+        Train::Cargo cargo(pixels.data(), route, feed);
+        OffscreenScene scene(route.width, route.height, dpi);
+        for (const auto &load : cargo.loads)
+            for (const auto &blok : load)
+                blok->DrawBlok();
+        Check(std::memcmp(scene.pixels.data(), pixels.data(),
+                          scene.pixels.size()) == 0,
+              "Train and desktop drew different bloks");
+        int hits = 0;
+        for (int y = 0; y < route.height; ++y)
+            for (int x = 0; x < route.width; ++x)
+                if (pixels[y * route.width + x] >> 24)
+                {
+                    size_t slot{};
+                    Check(cargo.At(x, y, slot) != nullptr,
+                          "Visible cargo pixel cannot be grabbed");
+                    ++hits;
+                }
+        Check(hits > 5000, "Missing cargo");
+    }
+}
+
+// Exercise the transfer in the regular test suite without posting to a
+// running preview. The unrelated blok sits between two linked neighbors
+// in the desktop list, just as it can after joining separate builds.
+void CheckShipment()
+{
+    OffscreenScene scene(640, 480, 96);
+    PHYSICS.Init();
+    auto *top = new Blok(COLOR_BLUE, 80, 80);
+    auto *other = new Blok(COLOR_RED, 300, 80);
+    auto *bottom = new Blok(COLOR_GREEN, 80, 98);
+    bottom->AttachTop(top, false);
+    GAMESTATE.m_vpoBloks = {top, other, bottom};
+    GAMESTATE.RegenPhysics();
+    const auto expected = TrainCar::Capture(*top).json;
+    const auto body = bottom->Body();
+    GAMESTATE.SetDragging(bottom, 80, 98);
+    Check(GAMESTATE.LoadShipment() && !b2Body_IsValid(body) &&
+              GAMESTATE.m_vpoBloks.size() == 1 &&
+              GAMESTATE.m_vpoBloks.front() == other &&
+              b2Body_IsValid(other->Body()),
+          "Shipment took the wrong bloks");
+    GAMESTATE.ReturnShipment();
+    Check(GAMESTATE.m_vpoBloks.size() == 3 && !expected.empty() &&
+              b2Body_IsValid(bottom->Body()) &&
+              TrainCar::Capture(*bottom).json == expected,
+          "Returning a failed shipment broke its links");
+    GAMESTATE.SetDragging(top, 80, 80);
+    Check(GAMESTATE.LoadShipment(), "Could not reload a returned shipment");
+    GAMESTATE.ConfirmShipment();
+    GAMESTATE.ReturnShipment();
+    Check(GAMESTATE.m_vpoBloks.size() == 1, "A delivered build came back");
+    GAMESTATE.ClearBloks();
+}
+
+std::string Snapshot()
+{
+    Check(GAMESTATE.DumpGamestate(L"test-visit.blok"), "Write test layout");
+    std::ifstream file("test-visit.blok");
+    return std::string(std::istreambuf_iterator<char>(file), {});
+}
+
+void CheckDesktop(const Train::Feed &feed, const std::string &mode)
+{
+    const bool offline = mode == "--ship-offline";
+    const bool ship = mode == "--ship" || offline;
+    auto instance = GetModuleHandleW(nullptr);
+    Check(RENDER.InitRenderer(instance), "Renderer");
+    PHYSICS.Init();
+    const auto &layout = RENDER.GetLayout();
+    auto monitor = layout.Monitor(layout.PrimaryIndex());
+    const auto work = monitor.work;
+    auto &ride = Train::Express;
+    const auto route = Train::Plan(monitor, feed);
+    auto *original = new Blok(COLOR_GREEN, 40, 60);
+    GAMESTATE.m_vpoBloks.push_back(original);
+
+    // Hit the lamp itself, without a taskbar command.
+    if (mode == "--live")
+    {
+        ride.Tick(layout, GetTickCount64());
+        HWND signal = FindWindowW(L"BlokarokaDock", nullptr);
+        POINT lamp{work.right - int(23 * route.scale),
+                   work.bottom - int(53 * route.scale)};
+        Check(signal && WindowFromPoint(lamp) == signal, "Signal lamp missing");
+        ScreenToClient(signal, &lamp);
+        SendMessageW(signal, WM_LBUTTONDOWN, MK_LBUTTON,
+                     MAKELPARAM(lamp.x, lamp.y));
+        ride.Tick(layout, GetTickCount64() + 350);
+        Check(IsWindowVisible(signal), "Signal vanished mid-swing");
+        Check(ride.Loading(), "Call did not start the worker");
+        auto deadline = GetTickCount64() + 8000;
+        while (ride.Loading() && GetTickCount64() < deadline)
+        {
+            RENDER.HandleWindows();
+            Sleep(5);
+        }
+        Check(ride.Active() && !ride.Loading() && !ride.Status(),
+              "Signal call failed or fell back to samples");
+        SendMessageW(RENDER.hWnd, WM_KEYDOWN, VK_ESCAPE, 0);
+        Check(!ride.Active() && g_bIsAppAlive, "Dismissal quit the game");
+    }
+
+    // A synthetic monitor to the left disappears during the ride. The
+    // same windows should resume at the primary work area and DPI.
+    MonitorInfo other = monitor;
+    other.primary = false;
+    other.bounds = other.work = {-30000, 0, -28000, 1200};
+    other.dpiX = other.dpiY = monitor.dpiX == 192 ? 96 : 192;
+    MonitorLayout both;
+    both.SetMonitors({other, monitor});
+    ride.Begin(feed, other, 1000);
+    ride.Tick(both, 1800);
+    ride.Tick(layout, 2000);
+    RECT rect{};
+    HWND moving = FindWindowW(L"BlokarokaTrain", nullptr);
+    Check(moving && GetWindowRect(moving, &rect) &&
+              rect.bottom == work.bottom && rect.right <= work.right &&
+              rect.left >= work.left && rect.bottom - rect.top == route.height,
+          "Train did not recover after disconnect");
+    ride.Dismiss();
+
+    for (float gravity : {0.0f, -10.0f})
+    {
+        PHYSICS.ChangeGravity(gravity);
+        const auto before = Snapshot();
+        ride.Begin(feed, monitor, 1000);
+        ride.Tick(layout, 2000);
+        ride.Tick(layout, 1000 + ULONGLONG(1000 * route.seconds) + 100);
+        Check(!ride.Active() && before == Snapshot(), "Watching changed save");
+    }
+
+    // At mid-crossing the first car is 95 logical pixels left of center.
+    // Aim at the middle of the rocket and send only local window messages.
+    ride.Begin(feed, monitor, 1000);
+    auto now = 1000 + ULONGLONG(route.seconds * 500);
+    ride.Tick(layout, now);
+    GdiFlush();
+    HWND cargo = FindWindowW(L"BlokarokaCargo", nullptr);
+    const int origin = work.right - int((now - 1000) / 1000.0 / route.seconds *
+                                        (work.Width() + route.width));
+    POINT point{origin + int(285 * route.scale),
+                work.bottom - int(36 * route.scale) - route.size.height * 3};
+    Check(cargo && WindowFromPoint(point) == cargo, "Rocket hit test");
+    POINT chassis{point.x, work.bottom - int(30 * route.scale)};
+    Check(WindowFromPoint(chassis) != cargo &&
+              WindowFromPoint(chassis) !=
+                  FindWindowW(L"BlokarokaTrain", nullptr),
+          "Chassis blocked desktop input");
+    POINT click = point;
+    ScreenToClient(cargo, &click);
+    SendMessageW(cargo, WM_LBUTTONDOWN, MK_LBUTTON,
+                 MAKELPARAM(click.x, click.y));
+    Check(GAMESTATE.GetState() == GameState::GS_Drag_Free &&
+              GetCapture() == RENDER.hWnd && GAMESTATE.m_vpoBloks.size() == 25,
+          "Direct pickup failed");
+    ride.Tick(layout, now + 20);
+    GdiFlush();
+    Check(WindowFromPoint(point) != cargo, "Car still occupied after pickup");
+    ride.Tick(layout, now + ULONGLONG(1000 * route.seconds));
+    Check(!ride.Active() && GetCapture() == RENDER.hWnd, "Exit dropped cargo");
+    POINT end{point.x, point.y - 160};
+    ScreenToClient(RENDER.hWnd, &end);
+    auto drag = MAKELPARAM(end.x, end.y);
+    SendMessageW(RENDER.hWnd, WM_MOUSEMOVE, MK_LBUTTON, drag);
+    GAMESTATE.Update(layout);
+    auto rocket = TrainCar::Capture(*GAMESTATE.HeldBlok());
+    const auto body = GAMESTATE.HeldBlok()->Body();
+    Check(!rocket.json.empty() &&
+              GAMESTATE.m_vpoBloks[1]->GetY() <
+                  layout.ScreenToVirtual(point.x, point.y).y - 100,
+          "Grabbed build did not follow cursor");
+    // Only run this mode against a disposable local service. A real
+    // mouse-up over the loading bay will ship the entire rocket.
+    if (ship)
+    {
+        ride.Tick(layout, GetTickCount64());
+        HWND dock = FindWindowW(L"BlokarokaDock", nullptr);
+        Check(dock && GetWindowRect(dock, &rect) && rect.right == work.right &&
+                  rect.bottom == work.bottom,
+              "Loading bay missing");
+        POINT bay{rect.right - int(95 * route.scale),
+                  rect.bottom - int(85 * route.scale)};
+        ScreenToClient(RENDER.hWnd, &bay);
+        drag = MAKELPARAM(bay.x, bay.y);
+        SendMessageW(RENDER.hWnd, WM_MOUSEMOVE, MK_LBUTTON, drag);
+        ride.Tick(layout, GetTickCount64() + 100);
+    }
+    SendMessageW(RENDER.hWnd, WM_LBUTTONUP, 0, drag);
+    Check(!GetCapture() && GAMESTATE.GetState() == GameState::GS_Static,
+          "Mouse release failed");
+    if (ship)
+    {
+        Check(ride.Loading(), "Dropping the rocket did not start shipment");
+        Check(GAMESTATE.m_vpoBloks.size() == 1 &&
+                  GAMESTATE.m_vpoBloks.front() == original &&
+                  !GAMESTATE.HeldBlok() && !b2Body_IsValid(body),
+              "Loading left bloks or a ghost body on the desktop");
+        GAMESTATE.Update(layout);
+        GAMESTATE.Draw();
+        auto deadline = GetTickCount64() + 8000;
+        while (ride.Loading() && GetTickCount64() < deadline)
+        {
+            RENDER.HandleWindows();
+            Sleep(5);
+        }
+        Check(ride.Active() && !ride.Loading() &&
+                  (ride.Status() != nullptr) == offline &&
+                  GAMESTATE.m_vpoBloks.size() == 1,
+              "Shipment failed or left a duplicate");
+        Check(FindWindowW(L"BlokarokaDock", nullptr) == nullptr &&
+                  IsWindowVisible(FindWindowW(L"BlokarokaCargo", nullptr)),
+              "Loaded train did not depart");
+        ride.Dismiss();
+    }
+    const bool delivered = ship && !offline;
+    const size_t count = delivered ? 1 : 25;
+    Check(GAMESTATE.m_vpoBloks.size() == count &&
+              (delivered ||
+               TrainCar::Capture(*GAMESTATE.m_vpoBloks.back()).json ==
+                   rocket.json),
+          "Unexpected construction after ride ended");
+    auto copy = TrainCar::Capture(*GAMESTATE.m_vpoBloks.back());
+    Snapshot();
+    Check(GAMESTATE.ReadGamestate(L"test-visit.blok", layout) &&
+              GAMESTATE.m_vpoBloks.size() == count &&
+              TrainCar::Capture(*GAMESTATE.m_vpoBloks.back()).json == copy.json,
+          "Desktop changed after reloading the save");
+    _wremove(L"test-visit.blok");
+    GAMESTATE.ClearBloks();
+    RENDER.Shutdown();
+}
+
+// Optional review frames from the actual renderer, with no desktop capture.
+void Preview(Train::Feed feed, bool departure)
+{
+    MonitorInfo m;
+    m.work = m.bounds = {0, 0, 960, 200};
+    if (departure)
+        feed.cars.resize(1);
+    else
+    {
+        const auto signal = Train::PlanDock(m, true);
+        std::vector<unsigned> pixels(signal.width * signal.height);
+        std::ofstream frames("signal.bgra", std::ios::binary);
+        for (int frame = 0; frame < 50; ++frame)
+        {
+            const auto state =
+                frame < 30 ? Train::DockState::Idle : Train::DockState::Calling;
+            Train::PaintDock(pixels.data(), signal, state, (frame - 30) / 30.0);
+            frames.write(reinterpret_cast<const char *>(pixels.data()),
+                         pixels.size() * 4);
+        }
+    }
+    for (size_t i = 0; i < feed.cars.size(); ++i)
+        feed.cars[i].number = i + 1;
+    const auto route = Train::Plan(m, feed);
+    std::vector<unsigned> layer(route.width * route.height),
+        cargo(layer.size());
+    Train::Cargo builds(cargo.data(), route, feed);
+    std::cout << route.width << "x" << route.height << " " << route.seconds
+              << "s" << std::endl;
+    std::ofstream output("train.bgra", std::ios::binary);
+    if (departure)
+    {
+        for (int frame = 0; frame < 90; ++frame)
+        {
+            auto state = frame < 60 ? Train::DockState::Loading
+                                    : Train::DockState::Ready;
+            Train::PaintDock(layer.data(), route, state, frame / 30.0);
+            output.write(reinterpret_cast<const char *>(layer.data()),
+                         layer.size() * 4);
+        }
+    }
+    const double start =
+        departure ? route.seconds * route.width / (route.width + m.work.Width())
+                  : 0;
+    for (int frame = 0; frame < int((route.seconds - start) * 30); ++frame)
+    {
+        Train::Paint(layer.data(), route, feed, start + frame / 30.0);
+        for (size_t i = 0; i < cargo.size(); ++i)
+            if (cargo[i])
+                layer[i] = cargo[i];
+        output.write(reinterpret_cast<const char *>(layer.data()),
+                     layer.size() * 4);
+    }
+}
+} // namespace
+
+int main(int argc, char **argv)
+{
+    std::string mode = argc > 1 ? argv[1] : "";
+    if (mode == "--desktop" || mode == "--live" || mode == "--ship" ||
+        mode == "--ship-offline")
+    {
+        auto name = L"TrainTest" + std::to_wstring(GetCurrentProcessId());
+        auto desktop = CreateDesktopW(name.c_str(), nullptr, nullptr, 0,
+                                      GENERIC_ALL, nullptr);
+        if (!desktop || !SetThreadDesktop(desktop))
+            return 77;
+    }
+    Check(SUCCEEDED(RoInitialize(RO_INIT_MULTITHREADED)), "WinRT");
+    auto feed = Train::Samples();
+    Check(feed.cars.size() == 3, "Missing bundled samples");
+    if (mode == "--desktop" || mode == "--ship" || mode == "--ship-offline")
+        CheckDesktop(feed, mode);
+    else if (mode == "--offline")
+    {
+        auto demo = Train::Fetch(0);
+        Check(demo.samples && demo.cars.size() == 3, "Offline demo");
+        Check(Train::Fetch(2).cars.empty(), "Substituted missing car");
+    }
+    else if (mode == "--live")
+    {
+        auto page = Train::Fetch(2);
+        Check(!page.cars.empty() && page.cars.front().number == 2,
+              "Live car 2");
+        auto earlier = Train::Fetch(0, 2);
+        Check(earlier.cars.size() == 1 && earlier.cars.front().number == 1,
+              "Earlier cars");
+        CheckDesktop(feed, mode);
+    }
+    else if (mode == "--preview" || mode == "--departure")
+        Preview(feed, mode == "--departure");
+    else
+    {
+        CheckFeed();
+        CheckArtwork(feed);
+        CheckShipment();
+    }
+    RoUninitialize();
+    std::cout << "Train checks passed " << mode << '\n';
+}
