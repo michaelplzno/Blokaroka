@@ -89,11 +89,9 @@ class Renderer
 
     void RenderFrame();
     void PresentFrame();
-    void HandleWindows();
-    void RequestDisplayRefresh()
-    {
-        m_displayChanged = true;
-    }
+    bool HandleWindows(); // False when this frame should not be simulated.
+    void RequestDisplayRefresh();
+    void OnPowerBroadcast(WPARAM event, LPARAM data);
     const MonitorLayout &GetLayout() const
     {
         return m_layout;
@@ -131,8 +129,14 @@ class Renderer
     int m_Height; // Size of the window.
 
     HWND m_controls = nullptr; // Owns the single taskbar button.
+    HPOWERNOTIFY m_displayPower = nullptr;
+    bool m_suspended = false;
+    bool m_displayOff = false;
+    bool m_resuming = false;
+    ULONGLONG m_refreshAfter = 0;
+    bool DesktopReady(ULONGLONG now);
+    void CancelDesktopDrag();
     bool ConfigureDisplays();
-    bool m_displayChanged = false;
     MonitorLayout m_layout;
     std::vector<HWND> m_windows;
     Image m_Image{};
@@ -153,6 +157,7 @@ class Renderer
         RECT Bounds() const;
     };
     std::vector<Appearance> m_previous;
+    std::vector<RECT> m_previousBursts;
     std::vector<RECT> m_pending; // One accumulated rectangle per monitor.
     RECT m_clip{};
     bool m_drawing = false;

@@ -2,6 +2,7 @@
 #include "TrainCar.h"
 #include "TrainVisit.h"
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace
@@ -624,6 +625,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMessage, WPARAM wParam, LPARAM lParam)
     case WM_CAPTURECHANGED:
         GAMESTATE.CancelDrag();
         return 0;
+    case WM_POWERBROADCAST:
+        // Every overlay receives the broadcast. The primary survives rebuilds.
+        if (hWnd == RENDER.hWnd)
+            RENDER.OnPowerBroadcast(wParam, lParam);
+        return TRUE;
     case WM_DISPLAYCHANGE:
     case WM_DPICHANGED:
     case WM_SETTINGCHANGE:
@@ -682,8 +688,89 @@ unsigned Renderer::DepthAt(int x, int y) const
     return m_depthBuffer[y * m_Width + x];
 }
 
-void Renderer::HandleWindows()
+void Renderer::CancelDesktopDrag()
 {
+    // A lost button-up must not throw a brick with the last cursor velocity.
+    Blok *held = GAMESTATE.HeldBlok();
+    if (held && held->PhysicsInited())
+        b2Body_SetLinearVelocity(held->Body(), b2Vec2_zero);
+    GAMESTATE.CancelDrag();
+    HWND capture = GetCapture();
+    if (std::find(m_windows.begin(), m_windows.end(), capture) !=
+        m_windows.end())
+        ReleaseCapture();
+}
+
+void Renderer::OnPowerBroadcast(WPARAM event, LPARAM data)
+{
+    const bool wasPaused = m_suspended || m_displayOff;
+    switch (event)
+    {
+    case PBT_APMSUSPEND:
+        m_suspended = true;
+        break;
+    case PBT_APMRESUMEAUTOMATIC:
+    case PBT_APMRESUMESUSPEND:
+    case PBT_APMRESUMECRITICAL:
+        m_suspended = false;
+        m_resuming = true;
+        break;
+    case PBT_POWERSETTINGCHANGE: {
+        auto *setting = reinterpret_cast<const POWERBROADCAST_SETTING *>(data);
+        if (!setting || setting->PowerSetting != GUID_CONSOLE_DISPLAY_STATE ||
+            setting->DataLength != sizeof(DWORD))
+            return;
+        DWORD state;
+        std::memcpy(&state, setting->Data, sizeof(state));
+        m_displayOff = state == PowerMonitorOff;
+        break;
+    }
+    }
+    const bool paused = m_suspended || m_displayOff;
+    if (!wasPaused && paused)
+        CancelDesktopDrag();
+    if (wasPaused && !paused)
+        m_resuming = true;
+}
+
+void Renderer::RequestDisplayRefresh()
+{
+    // Coalesce monitor, DPI and work-area changes before moving any bodies.
+    m_refreshAfter = (std::max)(m_refreshAfter, GetTickCount64() + 1000);
+}
+
+bool Renderer::DesktopReady(ULONGLONG now)
+{
+    if (m_suspended || m_displayOff)
+        return false;
+    if (m_resuming)
+    {
+        // Discard the wake frame and keep the old desktop and walls while
+        // monitors reconnect. Physics can run normally on the next frame.
+        m_resuming = false;
+        m_refreshAfter = now + 3000;
+        m_fullRedraw = true;
+        return false;
+    }
+    if (m_refreshAfter && now >= m_refreshAfter)
+    {
+        m_refreshAfter = 0;
+        if (!ConfigureDisplays())
+            RequestDisplayRefresh();
+    }
+    return true;
+}
+
+bool Renderer::HandleWindows()
+{
+    // A long clock gap can be the only wake signal. Drop stale input
+    // before processing any fresh button presses in the queue.
+    if (g_fDeltaT >= 1.0f)
+    {
+        CancelDesktopDrag();
+        m_resuming = true;
+    }
+
     // Process queued input before the next physics step.
     MSG msg;
     while (g_bIsAppAlive && PeekMessage(&msg, NULL, 0, 0, PM_REMOVE))
@@ -691,7 +778,7 @@ void Renderer::HandleWindows()
         if (msg.message == WM_QUIT)
         {
             g_bIsAppAlive = false;
-            return;
+            return false;
         }
 
         // Change the format of certain messages
@@ -699,13 +786,12 @@ void Renderer::HandleWindows()
         // Pass the message to WndProc() for processing
         DispatchMessage(&msg);
     }
-    if (m_displayChanged && g_bIsAppAlive)
-    {
-        m_displayChanged = false;
-        ConfigureDisplays();
-    }
-    if (g_bIsAppAlive)
-        Train::Express.Tick(m_layout, GetTickCount64());
+    if (!g_bIsAppAlive)
+        return false;
+    const bool ready = DesktopReady(GetTickCount64());
+    // The train owns pending shipment receipts even while physics is paused.
+    Train::Express.Tick(m_layout, GetTickCount64());
+    return ready;
 }
 
 bool Renderer::Appearance::operator==(const Appearance &other) const
@@ -759,6 +845,57 @@ void Renderer::Damage(RECT area, bool erase)
     }
 }
 
+namespace
+{
+constexpr float burstDuration = 0.30f;
+
+// A short white flash opens into gold streaks, then a few tiny four-point
+// glints. Use the local brick width so the burst scales with the artwork.
+void DrawBurst(Renderer &target, const GameState::SpringPop &pop)
+{
+    constexpr unsigned depth = 0xffffffffu;
+    constexpr COLORREF gold = RGB(255, 135, 12);
+    constexpr COLORREF light = RGB(255, 255, 222);
+    const float t = pop.age / burstDuration;
+    const float size = float(pop.width);
+    const auto [x, y] = pop.center;
+    auto glint = [&](int cx, int cy, int radius) {
+        if (radius < 1)
+            return;
+        for (int j = -radius; j <= radius; ++j)
+        {
+            const float edge = 1 - std::abs(j) / float(radius);
+            const int w = int(radius * edge * edge * edge);
+            target.HorizontalLine(cx - w - 1, cx + w + 1, cy + j, gold, depth);
+            target.HorizontalLine(cx - w, cx + w, cy + j, light, depth);
+        }
+    };
+    for (int i = 0; i < 10; ++i)
+    {
+        const float angle = 0.22f + i * 0.62831853f;
+        const float dx = std::cos(angle), dy = std::sin(angle);
+        const float reach = size * (i % 2 ? 2.1f : 3.2f);
+        const float head = reach * (1 - (1 - t) * (1 - t));
+        const int px = x + int(std::lround(dx * head));
+        const int py = y + int(std::lround(dy * head));
+        const float length = (std::min)(head, 1.35f * size * (1 - t) * (1 - t));
+        if (length >= 1)
+        {
+            const int tx = px - int(std::lround(dx * length));
+            const int ty = py - int(std::lround(dy * length));
+            const int ox = std::abs(dy) > std::abs(dx) ? 1 : 0;
+            const int oy = 1 - ox;
+            target.Line(tx + ox, ty + oy, px + ox, py + oy, gold, depth, 1);
+            target.Line(tx - ox, ty - oy, px - ox, py - oy, gold, depth, 1);
+            target.Line(tx, ty, px, py, light, depth, 1);
+        }
+        const float twinkle = 1 - std::abs(t - (i % 2 ? 0.36f : 0.62f)) * 3;
+        glint(px, py, int(size * 0.32f * twinkle));
+    }
+    glint(x, y, int(size * (1 - 2.7f * t)));
+}
+} // namespace
+
 void Renderer::RenderFrame()
 {
     const auto &order = GAMESTATE.DrawOrder();
@@ -794,6 +931,23 @@ void Renderer::RenderFrame()
             Damage(m_previous[i].Bounds(), true);
     m_previous.resize(order.size());
 
+    // The sparks extend beyond both builds. Erase their last footprint even
+    // on the first quiet frame, then repaint any bricks underneath.
+    if (!full)
+        for (const auto &area : m_previousBursts)
+            Damage(area, true);
+    m_previousBursts.clear();
+    for (const auto &pop : GAMESTATE.SpringPops())
+    {
+        if (pop.age >= burstDuration)
+            continue;
+        const auto [x, y] = pop.center;
+        const int r = 4 * pop.width;
+        m_previousBursts.push_back({x - r, y - r, x + r + 1, y + r + 1});
+        if (!full)
+            Damage(m_previousBursts.back(), false);
+    }
+
     // Debug outlines can extend beyond the artwork, so also clear the whole
     // frame on the first draw after turning off the overlay.
     m_fullRedraw = debug;
@@ -808,6 +962,9 @@ void Renderer::RenderFrame()
         if (full || IntersectRect(&overlap, &bounds, &m_clip))
             order[i]->DrawBlok(*this);
     }
+    for (const auto &pop : GAMESTATE.SpringPops())
+        if (pop.age < burstDuration)
+            DrawBurst(*this, pop);
     if (debug)
         PHYSICS.Draw();
     m_drawing = false;
@@ -857,7 +1014,11 @@ bool Renderer::ConfigureDisplays()
     MonitorLayout layout;
     layout.SetMonitors(displays);
     if (layout == m_layout)
+    {
+        // Windows may have moved an overlay to another screen temporarily.
+        m_fullRedraw = true;
         return true;
+    }
 
     // Prepare the replacement first so a failed allocation or window creation
     // leaves the previous desktop usable. Keep the primary overlay HWND throughout.
@@ -896,11 +1057,7 @@ bool Renderer::ConfigureDisplays()
         windows.push_back(window);
     }
 
-    GAMESTATE.CancelDrag();
-    HWND capture = GetCapture();
-    if (std::find(m_windows.begin(), m_windows.end(), capture) !=
-        m_windows.end())
-        ReleaseCapture();
+    CancelDesktopDrag();
     for (HWND old : m_windows)
         if (old != hWnd)
             DestroyWindow(old);
@@ -962,6 +1119,8 @@ bool Renderer::InitRenderer(HINSTANCE hInstance)
 
     if (!ConfigureDisplays())
         return false;
+    m_displayPower = RegisterPowerSettingNotification(
+        hWnd, &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
     wc.lpszClassName = L"BlokarokaControls";
     wc.lpfnWndProc = ControlsProc;
     if (!RegisterClassExW(&wc))
@@ -1177,6 +1336,8 @@ void Renderer::circlePoints(int cx, int cy, int x, int y, COLORREF color,
 
 void Renderer::Shutdown()
 {
+    if (m_displayPower)
+        UnregisterPowerSettingNotification(m_displayPower);
     Train::Express.Shutdown();
     DestroyWindow(m_controls);
     for (HWND window : m_windows)

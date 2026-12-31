@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 // The scene runs without a window or the real desktop event loop.
 volatile bool g_bIsAppAlive = true;
@@ -210,6 +211,51 @@ void CheckUnplug(const MonitorLayout &remaining)
     Check(b2Body_GetLinearVelocity(body).x == velocity.x,
           "Changing displays stopped a moving brick");
     GAMESTATE.ClearBloks();
+}
+
+void CheckCrowdedUnplug(const MonitorLayout &remaining)
+{
+    // Three separate bodies from a lost monitor would all clamp to the
+    // same spot as the last brick, which is already on the primary display.
+    OffscreenScene scene(1000, 600, 96);
+    auto *left = new Blok(COLOR_RED, 1100, 200);
+    auto *right = new Blok(COLOR_RED, 1115, 200);
+    left->AttachRight(right, false);
+    auto *resident = new Blok(COLOR_GREEN, 985, 200);
+    GAMESTATE.m_vpoBloks = {left, right, new Blok(COLOR_BLUE, 1200, 200),
+                            new Blok(COLOR_BLUE, 1300, 200), resident};
+    MonitorLayout both;
+    both.SetMonitors(
+        {remaining.Monitor(0), Display({1000, 0, 1800, 600}, false)});
+    PHYSICS.RebuildWalls(both);
+    GAMESTATE.Update(both);
+    for (Blok *brick : GAMESTATE.m_vpoBloks)
+        b2Body_SetAwake(brick->Body(), false);
+    GAMESTATE.AdjustToDisplays(remaining, 0, 0, 0);
+    PHYSICS.RebuildWalls(remaining);
+    GAMESTATE.Update(remaining);
+    Check(resident->GetX() == 985 && resident->GetY() == 200,
+          "Recovering a monitor displaced an existing brick");
+    Check(left->GetRight() == right && right->GetX() == left->GetX() + 15,
+          "Recovery broke a connected pair");
+    for (Blok *a : GAMESTATE.m_vpoBloks)
+    {
+        const auto r = a->CollisionBounds();
+        Check(remaining.ContainsWorkArea(r),
+              "Recovered body is outside the desktop");
+        for (Blok *b : GAMESTATE.m_vpoBloks)
+        {
+            if (B2_ID_EQUALS(a->Body(), b->Body()))
+                continue;
+            const auto s = b->CollisionBounds();
+            Check(
+                r.right <= s.left || s.right <= r.left || r.bottom <= s.top ||
+                    s.bottom <= r.top,
+                "Display recovery piled separate bodies on top of one another");
+        }
+    }
+    GAMESTATE.ClearBloks();
+    PHYSICS.RebuildWalls({});
 }
 
 // Return the final screen position of a brick-sized body. Using real Box2D
@@ -698,6 +744,177 @@ void CheckZeroGravityDrift()
     PHYSICS.ChangeGravity(0);
 }
 
+void CheckStuckConstructions()
+{
+    OffscreenScene scene(480, 320, 96);
+    const auto &layout = RENDER.GetLayout();
+    PHYSICS.RebuildWalls(layout);
+    PHYSICS.ChangeGravity(0);
+    GAMESTATE.SetAutoSnap(false);
+    auto *base = new Blok(COLOR_RED, 160, 150);
+    auto *middle = new Blok(COLOR_RED, 175, 150);
+    auto *end = new Blok(COLOR_RED, 190, 150);
+    base->AttachRight(middle, false);
+    middle->AttachRight(end, false);
+    auto *part = new Blok(COLOR_BLUE, 320, 150);
+    auto *tip = new Blok(COLOR_BLUE, 335, 150);
+    part->AttachRight(tip, false);
+    GAMESTATE.m_vpoBloks = {part, base, middle, tip, end};
+    GAMESTATE.Update(layout);
+
+    // Simulate a bad display restore. The two bodies sleep in place and
+    // several faces overlap, but the pair should accumulate time only once.
+    auto place = [&](int x) {
+        part->SetBlokPosition(x, 150);
+        b2Body_SetAwake(part->Body(), false);
+        b2Body_SetAwake(base->Body(), false);
+    };
+    auto advance = [&](int frames) {
+        for (int i = 0; i < frames; ++i)
+            GAMESTATE.Update(layout);
+    };
+    g_fDeltaT = 1.0f / 20;
+    place(204); // One pixel of rounding at the end of the red row.
+    advance(50);
+    Check(part->GetX() == 204 && part->GetY() == 150,
+          "Ordinary edge contact triggered recovery");
+    place(165);
+    PHYSICS.Hold(part, part->GetPhysicsPos());
+    GAMESTATE.SetDragging(part, 165, 150);
+    place(165);
+    advance(50);
+    Check(part->GetX() == 165 && part->GetY() == 150 &&
+              GAMESTATE.HeldBlok() == part && base->GetX() == 160 &&
+              !GAMESTATE.AnimatingRecovery(),
+          "Recovery moved a construction during a drag");
+    GAMESTATE.CancelDrag();
+    place(165);
+    advance(28);
+    Check(part->GetX() == 165 && part->GetY() == 150,
+          "A brief overlap triggered recovery");
+    place(320);
+    advance(1);
+    place(165);
+    advance(39);
+    Check(part->GetX() == 165 && part->GetY() == 150,
+          "Separate overlaps shared a timer");
+    const int shake = part->GetRenderX() - part->GetX();
+    Check(GAMESTATE.AnimatingRecovery() && shake != 0 &&
+              base->GetRenderX() - base->GetX() == -shake &&
+              tip->GetRenderX() == part->GetRenderX() + 15,
+          "The windup should shake both builds in opposite directions");
+    RENDER.RenderFrame();
+    advance(1);
+    RENDER.RenderFrame();
+    Check(GAMESTATE.SpringPops().size() == 1 && part->GetRenderX() == 165 &&
+              part->GetRenderY() == 150,
+          "Release skipped the spring or fired more than once per pair");
+    const int dx = part->GetX() - 165, dy = part->GetY() - 150;
+    auto along = [&](Blok *brick) {
+        return dx * (brick->GetRenderX() - brick->GetX()) +
+               dy * (brick->GetRenderY() - brick->GetY());
+    };
+    advance(1);
+    RENDER.RenderFrame();
+    Check(along(base) < 0 && along(part) < 0 &&
+              along(part) > -dx * dx - dy * dy,
+          "The larger build should recoil while the smaller one springs away");
+    advance(1);
+    RENDER.RenderFrame();
+    Check(along(part) > 0 && tip->GetRenderX() == part->GetRenderX() + 15,
+          "The smaller build should overshoot as one piece");
+    for (auto *brick : {part, tip})
+    {
+        const auto r = brick->CollisionBounds();
+        Check(layout.ContainsWorkArea(r) &&
+                  (r.right <= base->CollisionBounds().left ||
+                   r.left >= end->CollisionBounds().right ||
+                   r.bottom <= base->CollisionBounds().top ||
+                   r.top >= base->CollisionBounds().bottom),
+              "Sleeping constructions stayed jammed after two seconds");
+    }
+    Check(base->GetX() == 160 && base->GetY() == 150 &&
+              part->GetRight() == tip && tip->GetX() == part->GetX() + 15 &&
+              tip->GetY() == part->GetY() &&
+              B2_ID_EQUALS(part->Body(), tip->Body()),
+          "Unsticking a pair disturbed the larger build or split its links");
+    const auto resting = part->BodyAnchor();
+    advance(60);
+    Check(part->GetX() == resting.x && part->GetY() == resting.y &&
+              !GAMESTATE.AnimatingRecovery() && along(part) == 0 &&
+              along(base) == 0,
+          "Recovery left a lingering impulse or kept moving a clear build");
+    RENDER.RenderFrame();
+    const auto settled = scene.pixels;
+    OffscreenScene::ForceFullDraw();
+    RENDER.RenderFrame();
+    Check(scene.pixels == settled, "Spring motion or sparks left stray pixels");
+    GAMESTATE.ClearBloks();
+    PHYSICS.RebuildWalls({});
+    GAMESTATE.SetAutoSnap(true);
+    g_fDeltaT = 1.0f / 60;
+}
+
+void CheckSuspend()
+{
+    // No desktop windows or real power transitions. The main loop only
+    // advances the game when the message pump allows the frame through.
+    MonitorLayout layout;
+    layout.SetMonitors({Display({0, 0, 800, 600}, true)});
+    auto *brick = new Blok(COLOR_BLUE, 240, 200);
+    GAMESTATE.m_vpoBloks = {brick};
+    GAMESTATE.Update(layout);
+    PHYSICS.Hold(brick, brick->GetPhysicsPos());
+    GAMESTATE.SetDragging(brick, 240, 200);
+    b2Body_SetLinearVelocity(brick->Body(), {50, 0});
+    RENDER.OnPowerBroadcast(PBT_APMSUSPEND, 0);
+    RENDER.RequestDisplayRefresh();
+    Check(!RENDER.HandleWindows() && !GAMESTATE.HeldBlok() &&
+              b2Body_GetLinearVelocity(brick->Body()).x == 0,
+          "Suspend left a drag active or retained its throw velocity");
+
+    // Automatic resume can happen while the physical screen is still off.
+    // The SDK declares the variable-length Data field with a single byte.
+    alignas(POWERBROADCAST_SETTING)
+        BYTE buffer[sizeof(POWERBROADCAST_SETTING) + sizeof(DWORD)]{};
+    auto *screen = reinterpret_cast<POWERBROADCAST_SETTING *>(buffer);
+    screen->PowerSetting = GUID_CONSOLE_DISPLAY_STATE;
+    screen->DataLength = sizeof(DWORD);
+    auto displayPower = [&](DWORD state) {
+        std::memcpy(screen->Data, &state, sizeof(state));
+        RENDER.OnPowerBroadcast(PBT_POWERSETTINGCHANGE,
+                                reinterpret_cast<LPARAM>(screen));
+    };
+    displayPower(PowerMonitorOff);
+    RENDER.OnPowerBroadcast(PBT_APMRESUMEAUTOMATIC, 0);
+    Check(!RENDER.HandleWindows() && !RENDER.HandleWindows(),
+          "Automatic resume advanced physics with the screen off");
+    displayPower(PowerMonitorOn);
+    Check(!RENDER.HandleWindows() && RENDER.HandleWindows(),
+          "A wake should discard one frame before resuming play");
+
+    // A missed power broadcast must not convert hours into a step or
+    // allow an old drag target to pull the brick across the desktop.
+    PHYSICS.ChangeGravity(-10);
+    PHYSICS.Hold(brick, brick->GetPhysicsPos());
+    GAMESTATE.SetDragging(brick, 240, 200);
+    PHYSICS.OnMouseMove(Renderer::Pixel(700, 200).ToPhysics());
+    const auto before = b2Body_GetPosition(brick->Body());
+    g_fDeltaT = 8 * 60 * 60;
+    if (RENDER.HandleWindows())
+        GAMESTATE.Update(layout);
+    Check(b2Body_GetPosition(brick->Body()).y == before.y,
+          "A long clock gap advanced a falling brick");
+    g_fDeltaT = 1.0f / 60;
+    if (RENDER.HandleWindows())
+        GAMESTATE.Update(layout);
+    const auto after = b2Body_GetPosition(brick->Body());
+    Check(after.y < before.y && after.x == before.x && !GAMESTATE.HeldBlok(),
+          "A long clock gap left a stale drag or stopped gravity");
+    GAMESTATE.ClearBloks();
+    PHYSICS.ChangeGravity(0);
+}
+
 void CheckSameFrameDrag()
 {
     MonitorLayout layout;
@@ -853,6 +1070,7 @@ int main()
     CheckSaveOrigin(both, true);
     CheckAchievementSave(primary);
     CheckUnplug(primary);
+    CheckCrowdedUnplug(primary);
     CheckConcaveCorners();
     CheckDpiAndContacts();
     CheckSameFrameDrag();
@@ -865,5 +1083,7 @@ int main()
     CheckBlockedSnap();
     CheckFallAccuracy();
     CheckZeroGravityDrift();
+    CheckStuckConstructions();
+    CheckSuspend();
     return failures ? 1 : 0;
 }

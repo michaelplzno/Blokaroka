@@ -106,16 +106,22 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
         gUpdateTime();
 
-        RENDER.HandleWindows();
-        if (!g_bIsAppAlive)
-            break;
+        if (!RENDER.HandleWindows())
+        {
+            if (!g_bIsAppAlive)
+                break;
+            MsgWaitForMultipleObjectsEx(0, nullptr, 50, QS_ALLINPUT,
+                                        MWMO_INPUTAVAILABLE);
+            continue;
+        }
         GAMESTATE.Update(RENDER.GetLayout());
         RENDER.RenderFrame();
         RENDER.PresentFrame();
 
         // A quiet desktop needs no continuous repaint. Wake immediately for
         // mouse and keyboard input, but keep ticking a train or download.
-        const bool idle = PHYSICS.AtRest() && !Train::Express.Active() &&
+        const bool idle = PHYSICS.AtRest() && !GAMESTATE.AnimatingRecovery() &&
+                          !Train::Express.Active() &&
                           GAMESTATE.GetState() == GameState::GS_Static;
         MsgWaitForMultipleObjectsEx(0, nullptr, idle ? 50 : 1, QS_ALLINPUT,
                                     MWMO_INPUTAVAILABLE);
@@ -159,8 +165,7 @@ static void DrawPopFrame(int width)
     }
 
     gUpdateTime();
-    RENDER.HandleWindows();
-    if (g_bIsAppAlive)
+    if (RENDER.HandleWindows())
     {
         RENDER.RenderFrame();
         RENDER.PresentFrame();

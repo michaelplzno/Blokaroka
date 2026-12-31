@@ -399,12 +399,19 @@ void CheckDesktop(const Train::Feed &feed, const std::string &mode)
               "Loading left bloks or a ghost body on the desktop");
         GAMESTATE.Update(layout);
         GAMESTATE.Draw();
+        // A power notification must pause brick motion without blocking a
+        // pending receipt. Only the test overlay receives these messages.
+        if (offline)
+            SendMessageW(RENDER.hWnd, WM_POWERBROADCAST, PBT_APMSUSPEND, 0);
         auto deadline = GetTickCount64() + 8000;
         while (ride.Loading() && GetTickCount64() < deadline)
         {
-            RENDER.HandleWindows();
+            bool advance = RENDER.HandleWindows();
+            Check(!offline || !advance, "Suspend allowed a physics frame");
             Sleep(5);
         }
+        if (offline)
+            SendMessageW(RENDER.hWnd, WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC, 0);
         Check(ride.Active() && !ride.Loading() &&
                   (ride.Status() != nullptr) == (offline || share) &&
                   GAMESTATE.m_vpoBloks.size() == 1,

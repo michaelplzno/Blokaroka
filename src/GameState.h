@@ -62,6 +62,15 @@ class GameState
                                 // of a run or on reset.
     // Advance the simulation and copy its new positions into this frame.
     void Update(const MonitorLayout &layout);
+    struct SpringPop
+    {
+        b2BodyId moving, other;
+        LayoutPoint travel, center;
+        int width;
+        float age = 0;
+    };
+    const std::vector<SpringPop> &SpringPops() const { return m_pops; }
+    bool AnimatingRecovery() const { return m_shaking || !m_pops.empty(); }
     void Draw();
     const std::vector<Blok *> &DrawOrder();
     void ClearBloks();   // Delete the entire list of Bloks and destroy their
@@ -138,6 +147,20 @@ class GameState
     void CreateConstructionBody(Blok *anchor, const MonitorLayout &layout);
     void PrepareDrawOrder();
     void SnapContacts(const MonitorLayout &layout);
+    void SeparateStuckBloks(const MonitorLayout &layout);
+    bool TryRelocate(b2BodyId body, b2BodyId other, LayoutPoint center,
+                     const MonitorLayout &layout);
+    void AnimateRecovery();
+    std::vector<SpringPop> m_pops;
+    bool m_shaking = false;
+    std::vector<Blok *> m_overlapOrder;
+    using BodyPair = std::pair<uint64_t, uint64_t>;
+    struct Overlap
+    {
+        double seconds;
+        MonitorRect area;
+    };
+    std::map<BodyPair, Overlap> m_overlaps;
     void TryContactSnap(Blok *upper, Blok *lower, const MonitorLayout &layout);
     void JoinAndHold(LayoutPoint pointer);
     void TryPlaceLift(LayoutPoint pointer, const MonitorLayout &layout);

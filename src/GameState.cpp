@@ -2,6 +2,7 @@
 #include "GameState.h"
 #include "TrainVisit.h"
 #include <algorithm>
+#include <cmath>
 
 GameState GAMESTATE;
 
@@ -10,6 +11,15 @@ namespace
 // A snap, save reload, or DPI change can reposition a group without a
 // physics step. On reload and resize, move its connected bricks together.
 using BrickIterator = std::vector<Blok *>::const_iterator;
+void ShiftGroup(BrickIterator first, BrickIterator end, LayoutPoint offset)
+{
+    if (!offset.x && !offset.y)
+        return;
+    std::set<b2BodyId> shifted;
+    for (auto it = first; it != end; ++it)
+        (*it)->ShiftDesktopPosition(offset.x, offset.y, 0, shifted);
+}
+
 void FitBricks(const MonitorLayout &layout, BrickIterator first,
                BrickIterator end)
 {
@@ -21,13 +31,7 @@ void FitBricks(const MonitorLayout &layout, BrickIterator first,
                          brick->GetX() + brick->Size().width,
                          brick->GetY() + brick->Size().height});
     }
-    LayoutPoint correction = layout.FitConstruction(faces);
-    if (correction.x || correction.y)
-    {
-        std::set<b2BodyId> shifted;
-        for (auto it = first; it != end; ++it)
-            (*it)->ShiftDesktopPosition(correction.x, correction.y, 0, shifted);
-    }
+    ShiftGroup(first, end, layout.FitConstruction(faces));
 }
 
 // The shaded side slopes up and left. Near a taskbar step the front face
@@ -56,8 +60,8 @@ void CreateBodyAtCurrentSize(Blok *anchor)
     anchor->InitPhysics(body);
 }
 
-// Used only before adding a new body. Once it's on the desktop, Box2D
-// handles sliding, contact and snapping against the exact polygons.
+// Check placements made outside the solver. Box2D handles normal motion
+// and snapping against the exact polygons.
 bool SpaceIsClear(MonitorRect area, const std::vector<Blok *> &desktop)
 {
     for (const Blok *other : desktop)
@@ -68,6 +72,49 @@ bool SpaceIsClear(MonitorRect area, const std::vector<Blok *> &desktop)
             return false;
     }
     return true;
+}
+
+// Search outward in brick-sized rings for a clear spot for the whole body.
+// This handles both monitor removal and persistent overlaps during play.
+LayoutPoint RecoveryOffset(const MonitorLayout &layout, BrickIterator first,
+                           BrickIterator end, const std::vector<Blok *> &placed)
+{
+    std::vector<MonitorRect> bounds;
+    for (auto it = first; it != end; ++it)
+        bounds.push_back((*it)->CollisionBounds());
+    if (std::all_of(bounds.begin(), bounds.end(),
+                    [&](MonitorRect r) { return SpaceIsClear(r, placed); }))
+        return {};
+
+    const int stepX = bounds.front().Width();
+    const int stepY = bounds.front().Height();
+    const int columns = layout.VirtualWidth() / stepX;
+    const int rows = layout.VirtualHeight() / stepY;
+    auto fits = [&](int dx, int dy) {
+        for (const auto &r : bounds)
+        {
+            MonitorRect moved{r.left + dx, r.top + dy, r.right + dx,
+                              r.bottom + dy};
+            if (!layout.ContainsWorkArea(moved) || !SpaceIsClear(moved, placed))
+                return false;
+        }
+        return true;
+    };
+    for (int ring = 1; ring <= std::max(columns, rows); ++ring)
+    {
+        for (int k = 0; k < 2 * ring; ++k)
+        {
+            // Try straight moves before the more distant corners.
+            const int i = k % 2 ? -(k + 1) / 2 : k / 2;
+            for (LayoutPoint offset : {LayoutPoint{i * stepX, -ring * stepY},
+                                       {ring * stepX, i * stepY},
+                                       {-i * stepX, ring * stepY},
+                                       {-ring * stepX, -i * stepY}})
+                if (fits(offset.x, offset.y))
+                    return offset;
+        }
+    }
+    return {}; // Overcrowded desktop. Let the solver settle the group.
 }
 } // namespace
 
@@ -183,6 +230,164 @@ void GameState::Update(const MonitorLayout &layout)
         TryPlaceLift({RENDER.m_iLastMouseX, RENDER.m_iLastMouseY}, layout);
     else if (m_autoSnap && m_iState != GS_Drag_Splitting)
         SnapContacts(layout);
+    for (auto &pop : m_pops)
+        pop.age += g_fDeltaT;
+    SeparateStuckBloks(layout);
+    AnimateRecovery();
+}
+
+bool GameState::TryRelocate(b2BodyId body, b2BodyId other, LayoutPoint center,
+                            const MonitorLayout &layout)
+{
+    if (b2Body_GetType(body) != b2_dynamicBody)
+        return false;
+    std::vector<Blok *> moving, others;
+    for (Blok *brick : m_vpoBloks)
+        (B2_ID_EQUALS(brick->Body(), body) ? moving : others).push_back(brick);
+    LayoutPoint offset =
+        RecoveryOffset(layout, moving.begin(), moving.end(), others);
+    if (!offset.x && !offset.y)
+        return false;
+    ShiftGroup(moving.begin(), moving.end(), offset);
+    b2Body_SetLinearVelocity(body, b2Vec2_zero);
+    b2Body_SetAwake(body, true);
+    m_pops.push_back(
+        {body, other, offset, center, moving.front()->Size().width});
+    if (RENDER.hWnd)
+        gPlaySound(IDR_DETACH1);
+    return true;
+}
+
+void GameState::AnimateRecovery()
+{
+    // SetPosFromPhysics restores the unanimated positions each frame. Apply
+    // the oscillation to the artwork only, never to saved positions or joints.
+    auto offset = [&](b2BodyId body, float x, float y) {
+        if (!b2Body_IsValid(body) ||
+            (m_poSelectedBlok &&
+             B2_ID_EQUALS(body, m_poSelectedBlok->Body())) ||
+            (m_iState == GS_Drag_Mating && m_poStaticMate &&
+             B2_ID_EQUALS(body, m_poStaticMate->Body())))
+            return;
+        auto *anchor = static_cast<Blok *>(b2Body_GetUserData(body));
+        if (anchor)
+            anchor->SetBlokRenderPosition(anchor->GetX() + int(std::lround(x)),
+                                          anchor->GetY() + int(std::lround(y)));
+    };
+
+    m_shaking = false;
+    for (const auto &[pair, overlap] : m_overlaps)
+    {
+        // Four progressively faster shakes leading right into the release.
+        if (overlap.seconds < 1.6 || overlap.seconds >= 2.0)
+            continue;
+        m_shaking = true;
+        const float t = float((overlap.seconds - 1.6) / 0.4);
+        const float phase = 6.2831853f * (2 * t + 2 * t * t);
+        const float amplitude = 1 + 3 * t;
+        const float x = amplitude * std::sin(phase);
+        const float y = 0.5f * amplitude * std::sin(phase * 1.5f);
+        offset(b2LoadBodyId(pair.first), x, y);
+        offset(b2LoadBodyId(pair.second), -x, -y);
+    }
+
+    m_pops.erase(std::remove_if(m_pops.begin(), m_pops.end(),
+                                [](const SpringPop &pop) {
+                                    return pop.age >= 0.42f ||
+                                           !b2Body_IsValid(pop.moving) ||
+                                           !b2Body_IsValid(pop.other);
+                                }),
+                 m_pops.end());
+    for (const auto &pop : m_pops)
+    {
+        // The moving body is already safe. Start its artwork at the old
+        // position and let a damped spring carry it past the new one.
+        const float t = pop.age;
+        const float dx = float(pop.travel.x), dy = float(pop.travel.y);
+        const float distance = std::hypot(dx, dy);
+        const float spring =
+            -std::exp(-15 * t) * (std::cos(30 * t) + 0.25f * std::sin(30 * t));
+        const float travel = std::min(spring, pop.width * 0.9f / distance);
+        const float kick =
+            -pop.width * std::exp(-10 * t) * std::sin(27 * t) / distance;
+        offset(pop.moving, dx * travel, dy * travel);
+        offset(pop.other, dx * kick, dy * kick);
+    }
+}
+
+void GameState::SeparateStuckBloks(const MonitorLayout &layout)
+{
+    // A sleeping body can have no active contacts. Sweep the actual faces
+    // left to right, excluding held pieces and temporary snap previews.
+    m_overlapOrder.clear();
+    for (Blok *brick : m_vpoBloks)
+    {
+        if (m_poSelectedBlok &&
+            B2_ID_EQUALS(brick->Body(), m_poSelectedBlok->Body()))
+            continue;
+        if (m_iState == GS_Drag_Mating && m_poStaticMate &&
+            B2_ID_EQUALS(brick->Body(), m_poStaticMate->Body()))
+            continue;
+        m_overlapOrder.push_back(brick);
+    }
+    std::sort(m_overlapOrder.begin(), m_overlapOrder.end(),
+              [](Blok *a, Blok *b) { return a->GetX() < b->GetX(); });
+
+    // Count each pair only once per frame, even for interlocked rows. The
+    // stored IDs include revisions so a new body cannot inherit a timer.
+    decltype(m_overlaps) current;
+    for (auto it = m_overlapOrder.begin(); it != m_overlapOrder.end(); ++it)
+    {
+        const Blok *a = *it;
+        for (auto next = it + 1; next != m_overlapOrder.end(); ++next)
+        {
+            const Blok *b = *next;
+            // Allow one pixel for rounding and normal contact compression.
+            if (b->GetX() + 1 >= a->GetX() + a->Size().width)
+                break;
+            if (a->GetY() + 1 >= b->GetY() + b->Size().height ||
+                b->GetY() + 1 >= a->GetY() + a->Size().height ||
+                B2_ID_EQUALS(a->Body(), b->Body()))
+                continue;
+            const auto x = b2StoreBodyId(a->Body());
+            const auto y = b2StoreBodyId(b->Body());
+            BodyPair pair = std::minmax(x, y);
+            // Center the flash on the jam, even if it spans several faces.
+            MonitorRect hit{b->GetX(), std::max(a->GetY(), b->GetY()),
+                            std::min(a->GetX() + a->Size().width,
+                                     b->GetX() + b->Size().width),
+                            std::min(a->GetY() + a->Size().height,
+                                     b->GetY() + b->Size().height)};
+            auto [entry, first] = current.try_emplace(pair);
+            if (first)
+                entry->second = {m_overlaps[pair].seconds + g_fDeltaT, hit};
+            else
+            {
+                auto &area = entry->second.area;
+                area.top = std::min(area.top, hit.top);
+                area.right = std::max(area.right, hit.right);
+                area.bottom = std::max(area.bottom, hit.bottom);
+            }
+        }
+    }
+    m_overlaps.swap(current);
+    for (auto &[pair, overlap] : m_overlaps)
+    {
+        if (overlap.seconds < 2.0)
+            continue;
+        overlap.seconds = 0; // Retry later if the desktop is full.
+        const auto &r = overlap.area;
+        LayoutPoint center{(r.left + r.right) / 2, (r.top + r.bottom) / 2};
+        auto a = b2LoadBodyId(pair.first);
+        auto b = b2LoadBodyId(pair.second);
+        if (b2Body_GetShapeCount(a) > b2Body_GetShapeCount(b))
+            std::swap(a, b);
+        // A successful move can clear several pairs. Recheck the scene
+        // on the next frame before moving any more constructions.
+        if (TryRelocate(a, b, center, layout) ||
+            TryRelocate(b, a, center, layout))
+            break;
+    }
 }
 
 void GameState::SnapContacts(const MonitorLayout &layout)
@@ -318,6 +523,10 @@ void GameState::JoinAndHold(LayoutPoint pointer)
 
 void GameState::ClearBloks()
 {
+    m_overlaps.clear();
+    m_pops.clear();
+    m_shaking = false;
+    m_overlapOrder.clear();
     if (m_iState == GS_Drag_Lifting)
         CancelDrag();
     PHYSICS.OnMouseUp();
@@ -1031,6 +1240,8 @@ void GameState::AdjustToDisplays(const MonitorLayout &layout, int dx, int dy,
         return;
     PrepareDrawOrder();
     std::set<b2BodyId> shiftedBodies;
+    std::vector<Blok *> placed;
+    std::vector<std::pair<size_t, size_t>> displaced;
     size_t first = 0;
     for (size_t end : m_groupWriteOffsets)
     {
@@ -1042,12 +1253,12 @@ void GameState::AdjustToDisplays(const MonitorLayout &layout, int dx, int dy,
                           brick->GetX() + dx + brick->Size().width / 2,
                           brick->GetY() + dy + brick->Size().height / 2) >= 0;
         }
+        Blok *anchor = m_drawOrder[first];
+        LayoutPoint at{anchor->GetX() + dx, anchor->GetY() + dy};
         int moveX = dx;
         int moveY = dy;
         if (!visible)
         {
-            Blok *anchor = m_drawOrder[first];
-            LayoutPoint at{anchor->GetX() + dx, anchor->GetY() + dy};
             LayoutPoint recovered = layout.NearestPlacement(
                 at, anchor->Size().width, anchor->Size().height);
             moveX += recovered.x - at.x;
@@ -1056,13 +1267,29 @@ void GameState::AdjustToDisplays(const MonitorLayout &layout, int dx, int dy,
         for (size_t i = first; i < end; ++i)
             m_drawOrder[i]->ShiftDesktopPosition(moveX, moveY, heightChange,
                                                  shiftedBodies);
-        Blok *anchor = m_drawOrder[first];
         BrickSize size = layout.BrickSizeAt({anchor->GetX(), anchor->GetY()},
                                             anchor->Size());
         if (!(size == anchor->Size()))
             anchor->ResizeConstruction(size);
-        FitBricks(layout, m_drawOrder.begin() + first, m_drawOrder.begin() + end);
+        FitBricks(layout, m_drawOrder.begin() + first,
+                  m_drawOrder.begin() + end);
+        if (anchor->GetX() != at.x || anchor->GetY() != at.y)
+            displaced.emplace_back(first, end);
+        else
+            placed.insert(placed.end(), m_drawOrder.begin() + first,
+                          m_drawOrder.begin() + end);
         first = end;
+    }
+
+    // Reserve every undisturbed construction first, regardless of draw order.
+    for (auto [start, finish] : displaced)
+    {
+        auto begin = m_drawOrder.begin() + start;
+        auto end = m_drawOrder.begin() + finish;
+        ShiftGroup(begin, end, RecoveryOffset(layout, begin, end, placed));
+        if ((*begin)->PhysicsInited())
+            b2Body_SetAwake((*begin)->Body(), true);
+        placed.insert(placed.end(), begin, end);
     }
 }
 
